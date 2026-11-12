@@ -108,3 +108,12 @@ test('clicking clicks', () => {
   expect(actOnElementInPage(elements.find((e) => e.label === 'See all reviews').n, 'click')).toEqual({ ok: true });
   expect(clicked).toBe(1);
 });
+
+test('links that would open a new tab are kept in the same tab', () => {
+  document.body.innerHTML = '<main><a href="/item/1" target="_blank">Item one</a></main>';
+  const { elements } = extractPageInPage({});
+  const a = document.querySelector('a');
+  a.addEventListener('click', (e) => e.preventDefault());
+  actOnElementInPage(elements[0].n, 'click');
+  expect(a.hasAttribute('target')).toBe(false);
+});

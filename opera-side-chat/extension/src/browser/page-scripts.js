@@ -119,6 +119,8 @@ export function actOnElementInPage(n, action, text) {
   try {
     if (action === 'click') {
       el.scrollIntoView?.({ block: 'center' });
+      // A new tab would escape the research window, so links open in place.
+      (el.closest('a') || el).removeAttribute('target');
       el.click();
     } else if (action === 'type') {
       el.focus();
