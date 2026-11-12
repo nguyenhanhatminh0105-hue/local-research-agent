@@ -74,3 +74,15 @@ test('a report cut off mid-way is broken', () => {
   const cut = JSON.stringify(report()).slice(0, 200);
   expect(readReport(cut, new VisitLedger()).kind).toBe('broken');
 });
+
+test('a report cut off after some introductory prose is broken, not shown as an answer', () => {
+  const cut = 'I have all the information I need. Let me provide the JSON report:\n\n' + JSON.stringify(report()).slice(0, 120);
+  expect(cut).not.toContain('"items"');
+  expect(readReport(cut, new VisitLedger()).kind).toBe('broken');
+});
+
+test('a complete report after introductory prose is still read', () => {
+  const r = report();
+  const got = readReport('Summary of findings: two good options.\n\n' + JSON.stringify(r), ledgerWith(r.items[0].url));
+  expect(got.kind).toBe('report');
+});

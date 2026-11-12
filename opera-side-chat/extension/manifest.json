@@ -45,7 +45,11 @@
     "https://rtings.com/*",
     "https://*.rtings.com/*",
     "https://youtube.com/*",
-    "https://*.youtube.com/*"
+    "https://*.youtube.com/*",
+    "https://memoryexpress.com/*",
+    "https://*.memoryexpress.com/*",
+    "https://newegg.ca/*",
+    "https://*.newegg.ca/*"
   ],
   "optional_host_permissions": [
     "<all_urls>"

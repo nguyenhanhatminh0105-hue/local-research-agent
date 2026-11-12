@@ -16,7 +16,7 @@ const hasImage = (m) => Array.isArray(m.content) && m.content.some((p) => p.type
 
 // Returns a trimmed copy. The system message, the first user message and the most recent
 // messages are always kept whole; tool-call pairs stay in place so the history remains valid.
-export function compactMessages(messages, { maxTokens = 24000 } = {}) {
+export function compactMessages(messages, { maxTokens = 18000 } = {}) {
   let size = messages.reduce((sum, m) => sum + estimateTokens(m.content), 0);
   if (size <= maxTokens) return messages;
 

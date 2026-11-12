@@ -4,7 +4,7 @@ import { VisitLedger } from '../../extension/src/report/schema.js';
 
 const el = (o) => ({ tag: 'button', type: '', role: '', label: '', name: '', id: '', placeholder: '', autocomplete: '', inForm: false, formIsSearch: false, ...o });
 
-function setup({ elements = {}, redirects = {}, pageText = 'Monitor $180', approve = async () => true, clickGoesTo = null } = {}) {
+function setup({ elements = {}, redirects = {}, pageText = 'Monitor $180 ' + 'listing details '.repeat(120), pageTexts = null, approve = async () => true, clickGoesTo = null } = {}) {
   const calls = { created: 0, navigated: [], acted: [], paced: [], slept: [], approvals: [], wentBack: 0 };
   const state = { windowOpen: false, url: 'about:blank', nextId: 1 };
   const chromeApi = {
@@ -23,7 +23,7 @@ function setup({ elements = {}, redirects = {}, pageText = 'Monitor $180', appro
       executeScript: async ({ func, args = [] }) => {
         // The real browser rejects undefined arguments ("Value is unserializable").
         if (args.some((a) => a === undefined)) throw new Error('Value is unserializable.');
-        if (func.name === 'extractPageInPage') return [{ result: { url: state.url, title: 'T', text: pageText, elements: [{ n: 1, label: 'Next', kind: 'link' }], truncated: false } }];
+        if (func.name === 'extractPageInPage') return [{ result: { url: state.url, title: 'T', text: pageTexts ? (pageTexts.length > 1 ? pageTexts.shift() : pageTexts[0]) : pageText, elements: [{ n: 1, label: 'Next', kind: 'link' }], truncated: false } }];
         if (func.name === 'describeElementInPage') return [{ result: elements[args[0]] ?? null }];
         if (func.name === 'actOnElementInPage') { calls.acted.push(args); if (clickGoesTo) state.url = clickGoesTo; return [{ result: { ok: true } }]; }
         return [{ result: undefined }];
@@ -193,4 +193,19 @@ test('every tool has a schema the model can call', () => {
   const names = executor.schemas.map((s) => s.function.name).sort();
   expect(names).toEqual(['add_note', 'click', 'get_notes', 'go_back', 'open_page', 'press_enter', 'read_page', 'read_skill_file', 'request_domain', 'save_preference', 'screenshot', 'scroll', 'type', 'use_skill', 'wait']);
   for (const s of executor.schemas) expect(s.function.parameters.type).toBe('object');
+});
+
+test('a page that fills in late is read again until its content arrives', async () => {
+  const full = 'Samsung 990 $129.99 ' + 'x'.repeat(3000);
+  const { executor, calls } = setup({ pageTexts: ['Loading', 'Loading', full] });
+  const r = await executor.execute('open_page', { url: 'https://www.bestbuy.ca/en-ca/search?search=ssd' });
+  expect(r.text).toContain('Samsung 990 $129.99');
+  expect(calls.slept.filter((ms) => ms === 1500).length).toBe(2);
+});
+
+test('a page that really is short is returned after a bounded wait', async () => {
+  const { executor, calls } = setup({ pageTexts: ['Only one result $25'] });
+  const r = await executor.execute('open_page', { url: 'https://www.kijiji.ca/b-saskatoon/ssd/k0l1700197' });
+  expect(r.text).toContain('Only one result $25');
+  expect(calls.slept.filter((ms) => ms === 1500).length).toBe(5);
 });

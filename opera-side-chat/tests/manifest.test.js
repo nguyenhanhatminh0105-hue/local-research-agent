@@ -1,6 +1,6 @@
 import manifest from '../extension/manifest.json' with { type: 'json' };
 
-const ALLOWED = ['bestbuy.ca', 'amazon.ca', 'facebook.com', 'kijiji.ca', 'poshmark.ca', 'aliexpress.com', 'temu.com', 'ebay.ca', 'ebay.com', 'walmart.ca', 'costco.ca', 'staples.ca', 'ca.camelcamelcamel.com', 'reddit.com', 'rtings.com', 'youtube.com'];
+const ALLOWED = ['bestbuy.ca', 'amazon.ca', 'facebook.com', 'kijiji.ca', 'poshmark.ca', 'aliexpress.com', 'temu.com', 'ebay.ca', 'ebay.com', 'walmart.ca', 'costco.ca', 'staples.ca', 'ca.camelcamelcamel.com', 'reddit.com', 'rtings.com', 'youtube.com', 'memoryexpress.com', 'newegg.ca'];
 
 test('manifest is MV3 with required permissions', () => {
   expect(manifest.manifest_version).toBe(3);

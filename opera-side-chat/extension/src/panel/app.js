@@ -184,7 +184,9 @@ async function renderConversation() {
 function askApproval(domain, reason) {
   return new Promise((resolve) => {
     const card = el('div', { className: 'card' }, el('b', {}, `Allow research on ${domain}?`), el('div', { className: 'note' }, reason || 'The assistant wants to check this site.'));
-    const answer = (ok) => {
+    const answer = async (ok) => {
+      // The browser also has to let the extension read that site; this click is the moment to ask.
+      if (ok) ok = await chrome.permissions.request({ origins: [`https://${domain}/*`, `https://*.${domain}/*`] }).catch(() => false);
       card.replaceChildren(`${ok ? 'Allowed' : 'Not allowed'}: ${domain}`);
       resolve(ok);
     };

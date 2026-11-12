@@ -5,7 +5,7 @@
 export function extractPageInPage({ maxTokens = 4000, maxElements = 150 } = {}) {
   const budget = maxTokens * 4;
   const MAX_BLOCK = 2000;
-  const SKIP = new Set(['NAV', 'HEADER', 'FOOTER', 'ASIDE', 'SCRIPT', 'STYLE', 'NOSCRIPT', 'SVG', 'TEMPLATE', 'IFRAME']);
+  const SKIP = new Set(['NAV', 'HEADER', 'FOOTER', 'ASIDE', 'SCRIPT', 'STYLE', 'NOSCRIPT', 'SVG', 'TEMPLATE', 'IFRAME', 'SELECT', 'OPTION', 'DATALIST']);
   const BLOCK = new Set(['P', 'DIV', 'LI', 'TD', 'TH', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'SECTION', 'ARTICLE', 'DT', 'DD', 'BLOCKQUOTE', 'PRE', 'FIGCAPTION', 'LABEL', 'SUMMARY', 'TR', 'UL', 'OL', 'TABLE', 'MAIN', 'BODY', 'FORM']);
   const root = document.querySelector('main, [role=main]') || document.body;
   let truncated = false;
@@ -65,7 +65,14 @@ export function extractPageInPage({ maxTokens = 4000, maxElements = 150 } = {}) 
   for (const old of document.querySelectorAll('[data-lsc-n]')) old.removeAttribute('data-lsc-n');
   const elements = [];
   const candidates = document.querySelectorAll('a[href], button, input:not([type=hidden]), select, textarea, [role=button], [role=link], [role=searchbox]');
+  // Main-content elements (listings) come first; menus and footers only fill what room is left.
+  const primary = [];
+  const secondary = [];
   for (const el of candidates) {
+    const isSearch = el.type === 'search' || el.getAttribute('role') === 'searchbox' || el.name === 'q';
+    (isSearch || !el.closest('nav, header, footer, aside') ? primary : secondary).push(el);
+  }
+  for (const el of [...primary, ...secondary]) {
     if (elements.length >= maxElements) {
       truncated = true;
       break;

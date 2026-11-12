@@ -6,6 +6,10 @@ import { extractPageInPage, describeElementInPage, actOnElementInPage } from '..
 
 const MAX_WAIT_SECONDS = 10;
 const SETTLE_AFTER_ACTION_MS = 1500;
+// Stores such as Best Buy fill in their results several seconds after the page loads.
+const READY_MIN_CHARS = 1500;
+const READY_RETRIES = 5;
+const READY_WAIT_MS = 1500;
 
 const fn = (name, description, properties = {}, required = Object.keys(properties)) => ({
   type: 'function',
@@ -58,7 +62,16 @@ export function createToolExecutor({ chromeApi, researchWindow, pacer, ledger, s
 
   // Reads the current page, records the visit, and reports walls instead of page text.
   async function readCurrent() {
-    const page = await inTab(extractPageInPage, [{}]);
+    let page = await inTab(extractPageInPage, [{}]);
+    // A thin page is probably still loading: read again until it fills in or stops changing.
+    const sizes = [page?.text.length];
+    for (let i = 0; i < READY_RETRIES && page && page.text.length < READY_MIN_CHARS && !detectWall(page); i++) {
+      const settled = sizes.length >= 3 && page.text.length >= 300 && sizes.slice(-3).every((n) => n === page.text.length);
+      if (settled) break;
+      await sleep(READY_WAIT_MS);
+      page = (await inTab(extractPageInPage, [{}])) || page;
+      sizes.push(page.text.length);
+    }
     if (!page) return 'ERROR: this page cannot be read';
     const wall = detectWall(page);
     if (wall) return `BLOCKED: ${wall} on ${hostOf(page.url)}. Stop using this site for this search, tell the user, and carry on with the others.`;

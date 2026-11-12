@@ -30,9 +30,9 @@ export function toApiMessages(stored) {
 
 // Reads a research result out of the model's final reply, if that is what it is.
 export function readReport(final, ledger) {
-  // Either both key sections appear, or the reply opens as JSON with one of them (a cut-off report).
-  const looksLikeReport = (/"items"\s*:/.test(final) && /"verdict"\s*:/.test(final))
-    || (/^\s*(```(?:json)?\s*)?\{/.test(final) && /"(verdict|items)"\s*:/.test(final));
+  // A report's opening section is enough: a reply that starts one but gets cut off must be
+  // flagged, not shown as if it were an ordinary answer.
+  const looksLikeReport = /\{\s*"(verdict|items)"\s*:/.test(final);
   if (!looksLikeReport) return { kind: 'text' };
   let parsed;
   try {

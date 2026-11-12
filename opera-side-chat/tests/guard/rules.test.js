@@ -14,6 +14,8 @@ test('allowlist', () => {
   expect(isAllowedUrl('https://shop.example.ca/')).toBe(false);
   expect(isAllowedUrl('https://shop.example.ca/', ['shop.example.ca'])).toBe(true);
   expect(isAllowedUrl('not a url')).toBe(false);
+  expect(isAllowedUrl('https://www.memoryexpress.com/Search/Products?Search=ssd')).toBe(true);
+  expect(isAllowedUrl('https://www.newegg.ca/p/pl?d=ssd')).toBe(true);
 });
 
 test('blocked clicks', () => {
@@ -42,5 +44,6 @@ test('walls', () => {
   expect(detectWall({ url: 'https://www.temu.com/', title: '', text: 'Please verify you are human. Press & Hold' })).toBe('captcha');
   expect(detectWall({ url: 'https://www.amazon.ca/ap/signin', title: 'Amazon Sign-In', text: '' })).toBe('login');
   expect(detectWall({ url: 'https://www.facebook.com/marketplace/', title: 'Facebook', text: 'Log in to continue' })).toBe('login');
+  expect(detectWall({ url: 'https://www.reddit.com/search/?q=x', title: '', text: "You've been blocked by network security." })).toBe('captcha');
   expect(detectWall({ url: 'https://www.kijiji.ca/b-monitor/saskatoon/k0', title: 'Monitor | Kijiji', text: '27 inch monitor $180' })).toBe(null);
 });

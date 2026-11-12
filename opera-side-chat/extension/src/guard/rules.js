@@ -18,6 +18,8 @@ export const ALLOW_RULES = [
   { domain: 'reddit.com' },
   { domain: 'rtings.com' },
   { domain: 'youtube.com' },
+  { domain: 'memoryexpress.com' },
+  { domain: 'newegg.ca' },
 ];
 
 const hostMatches = (host, domain) => host === domain || host.endsWith('.' + domain);
@@ -66,7 +68,7 @@ export function typeVerdict(d) {
 }
 
 const CAPTCHA_URL = /captcha|challenge/i;
-const CAPTCHA_TEXT = /captcha|verify (that )?you('| a)re (a )?human|are you a robot|unusual traffic|press (&|and) hold/i;
+const CAPTCHA_TEXT = /captcha|verify (that )?you('| a)re (a )?human|are you a robot|unusual traffic|blocked by network security|press (&|and) hold/i;
 const LOGIN_URL = /\/ap\/signin|\/login|\/signin/i;
 const LOGIN_TEXT = /log ?in to continue|sign ?in to continue/i;
 

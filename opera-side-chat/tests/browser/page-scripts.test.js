@@ -117,3 +117,18 @@ test('links that would open a new tab are kept in the same tab', () => {
   actOnElementInPage(elements[0].n, 'click');
   expect(a.hasAttribute('target')).toBe(false);
 });
+
+test('dropdown option lists are not treated as page text', () => {
+  document.body.innerHTML = '<main><select><option>Afghanistan - AFG</option><option>Albania - ALB</option></select><p>SSD $99.99</p></main>';
+  const { text } = extractPageInPage({});
+  expect(text).toContain('SSD $99.99');
+  expect(text).not.toContain('Afghanistan');
+});
+
+test('links in the main content are numbered before menus and footers', () => {
+  const menu = Array.from({ length: 200 }, (_, i) => `<a href="/m${i}">Menu ${i}</a>`).join('');
+  document.body.innerHTML = `<header>${menu}</header><main><a href="/item/1">Samsung 990 Pro 1TB</a></main><footer><a href="/legal">Legal</a></footer>`;
+  const { elements } = extractPageInPage({});
+  expect(elements[0].label).toBe('Samsung 990 Pro 1TB');
+  expect(elements.length).toBe(150);
+});
