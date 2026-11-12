@@ -21,6 +21,8 @@ function setup({ elements = {}, redirects = {}, pageText = 'Monitor $180', appro
     },
     scripting: {
       executeScript: async ({ func, args = [] }) => {
+        // The real browser rejects undefined arguments ("Value is unserializable").
+        if (args.some((a) => a === undefined)) throw new Error('Value is unserializable.');
         if (func.name === 'extractPageInPage') return [{ result: { url: state.url, title: 'T', text: pageText, elements: [{ n: 1, label: 'Next', kind: 'link' }], truncated: false } }];
         if (func.name === 'describeElementInPage') return [{ result: elements[args[0]] ?? null }];
         if (func.name === 'actOnElementInPage') { calls.acted.push(args); if (clickGoesTo) state.url = clickGoesTo; return [{ result: { ok: true } }]; }
@@ -90,7 +92,7 @@ test('an allowed click acts, and the page it lands on is recorded', async () => 
   const { executor, calls, ledger } = setup({ elements: { 1: el({ tag: 'a', label: 'LG 27GR75Q' }) }, clickGoesTo: 'https://www.kijiji.ca/v-monitor/55' });
   await executor.execute('open_page', { url: 'https://www.kijiji.ca/b-monitor' });
   const r = await executor.execute('click', { n: 1 });
-  expect(calls.acted).toEqual([[1, 'click', undefined]]);
+  expect(calls.acted).toEqual([[1, 'click', null]]);
   expect(ledger.has('https://www.kijiji.ca/v-monitor/55')).toBe(true);
   expect(r.text).toContain('https://www.kijiji.ca/v-monitor/55');
 });
@@ -115,7 +117,7 @@ test('typing into a search box and pressing enter works', async () => {
   const { executor, calls } = setup({ elements: { 2: el({ tag: 'input', type: 'search' }) } });
   expect((await executor.execute('type', { n: 2, text: 'monitor' })).text).not.toMatch(/^(REFUSED|ERROR)/);
   expect((await executor.execute('press_enter', { n: 2 })).text).not.toMatch(/^(REFUSED|ERROR)/);
-  expect(calls.acted).toEqual([[2, 'type', 'monitor'], [2, 'enter', undefined]]);
+  expect(calls.acted).toEqual([[2, 'type', 'monitor'], [2, 'enter', null]]);
 });
 
 test('pressing enter in a box that is not a search box is refused', async () => {

@@ -86,7 +86,8 @@ export function createToolExecutor({ chromeApi, researchWindow, pacer, ledger, s
   }
 
   async function act(n, action, text) {
-    const result = await inTab(actOnElementInPage, [n, action, text]);
+    // null, not undefined: the browser refuses to pass undefined into a page.
+    const result = await inTab(actOnElementInPage, [n, action, text ?? null]);
     if (!result?.ok) throw new Error(result?.error ? `${result.error}, call read_page again` : 'the action did not work');
   }
 

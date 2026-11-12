@@ -7,7 +7,73 @@
   <link rel="stylesheet" href="sidepanel.css">
 </head>
 <body>
-  <div id="app"><h1>Local chat</h1></div>
+  <div id="app">
+    <header class="top">
+      <button id="btn-chats" class="icon" title="Your chats" aria-label="Your chats">
+        <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        <span id="unread-dot" class="dot" hidden></span>
+      </button>
+      <input id="title" class="title" value="New chat" aria-label="Chat name" spellcheck="false">
+      <button id="btn-new" class="icon" title="New chat" aria-label="New chat"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button id="btn-settings" class="icon" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.3l2-1.5-2-3.4-2.3.9a7 7 0 0 0-2.2-1.3L14 3h-4l-.4 2.4a7 7 0 0 0-2.2 1.3l-2.3-.9-2 3.4 2 1.5a7 7 0 0 0 0 2.6l-2 1.5 2 3.4 2.3-.9a7 7 0 0 0 2.2 1.3L10 21h4l.4-2.4a7 7 0 0 0 2.2-1.3l2.3.9 2-3.4-2-1.5c.1-.4.1-.9.1-1.3z"/></svg></button>
+    </header>
+
+    <div id="banner" class="banner" hidden>
+      <span id="banner-text"></span>
+      <button id="banner-retry">Retry</button>
+    </div>
+
+    <main id="messages" class="messages" aria-live="polite"></main>
+
+    <footer class="composer">
+      <div id="skill-menu" class="skill-menu" hidden></div>
+      <div id="attachments" class="attachments"></div>
+      <textarea id="input" rows="2" placeholder="Ask anything. Type @ to use a skill."></textarea>
+      <div class="tools">
+        <button id="btn-attach" class="icon" title="Attach an image or video" aria-label="Attach an image or video"><svg viewBox="0 0 24 24"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg></button>
+        <button id="btn-shot" class="icon" title="Screenshot this tab" aria-label="Screenshot this tab"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2.5h5L16 6"/></svg></button>
+        <button id="btn-area" class="icon" title="Screenshot part of this tab" aria-label="Screenshot part of this tab"><svg viewBox="0 0 24 24"><path d="M4 9V5h4M16 5h4v4M20 15v4h-4M8 19H4v-4"/><rect x="9" y="9" width="6" height="6"/></svg></button>
+        <button id="btn-record" class="icon" title="Record this tab (up to 30 seconds)" aria-label="Record this tab"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5" class="fill"/></svg><span id="record-time"></span></button>
+        <button id="btn-page" class="icon" title="Read this page" aria-label="Read this page"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/></svg></button>
+        <label class="think" title="Think before answering: slower, usually better"><input type="checkbox" id="think" checked> Think</label>
+        <span class="spacer"></span>
+        <button id="btn-send" class="primary">Send</button>
+      </div>
+      <input type="file" id="file" accept="image/*,video/*" multiple hidden>
+    </footer>
+
+    <aside id="drawer" class="sheet" hidden>
+      <div class="sheet-head"><h2>Your chats</h2><button class="icon close" data-close="drawer" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <ul id="chat-list" class="chat-list"></ul>
+    </aside>
+
+    <section id="settings" class="sheet" hidden>
+      <div class="sheet-head"><h2>Settings</h2><button class="icon close" data-close="settings" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <div class="sheet-body">
+        <h3>Local model</h3>
+        <label>LM Studio address<input id="set-url" type="text" spellcheck="false"></label>
+        <label>Model<input id="set-model" type="text" spellcheck="false"></label>
+        <p id="set-status" class="hint"></p>
+        <button id="set-save">Save and check</button>
+
+        <h3>Seeing your pages</h3>
+        <p class="hint">Screenshots, recordings and "Read this page" need permission to see the page you are on. Research screenshots need it too. Nothing leaves this PC.</p>
+        <button id="set-allow">Allow</button> <span id="set-allow-status" class="hint"></span>
+
+        <h3>Shopping preferences</h3>
+        <p class="hint">Read before every product search. The assistant adds to it when you tell it something lasting.</p>
+        <textarea id="set-prefs" rows="12" spellcheck="false"></textarea>
+        <button id="set-prefs-save">Save preferences</button>
+
+        <h3>Extra sites you approved</h3>
+        <ul id="set-domains" class="plain-list"></ul>
+
+        <h3>Watching</h3>
+        <p class="hint">Watched searches are re-checked only while this panel is open.</p>
+        <ul id="set-watches" class="plain-list"></ul>
+      </div>
+    </section>
+  </div>
   <script type="module" src="src/panel/app.js"></script>
 </body>
 </html>
