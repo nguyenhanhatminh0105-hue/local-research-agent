@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+import { extractPageInPage, describeElementInPage, actOnElementInPage } from '../../extension/src/browser/page-scripts.js';
+
+const filler = Array.from({ length: 200 }, (_, i) => `<p>Filler paragraph number ${i} about nothing in particular, repeated to pad the page out well past the budget. ${'lorem ipsum dolor sit amet '.repeat(8)}</p>`).join('');
+
+function productPage() {
+  document.body.innerHTML = `
+    <nav><a href="/deals">Top deals navigation</a></nav>
+    <main>
+      <h1>LG 27GR75Q 27" QHD Gaming Monitor</h1>
+      ${filler}
+      <div class="price">$329.99</div>
+      <p>4.6 out of 5 stars (2,100 reviews)</p>
+      <form role="search"><input name="q" placeholder="Search"><button>Go</button></form>
+      <button aria-label="Add to Cart">+</button>
+      <a href="/reviews">See all reviews</a>
+    </main>
+    <footer>Footer legal text</footer>`;
+}
+
+test('keeps price, title and rating, drops nav and footer, stays within budget', () => {
+  productPage();
+  const page = extractPageInPage({});
+  expect(page.text).toContain('LG 27GR75Q');
+  expect(page.text).toContain('$329.99');
+  expect(page.text).toContain('4.6 out of 5 stars');
+  expect(page.text).not.toContain('Top deals navigation');
+  expect(page.text).not.toContain('Footer legal text');
+  expect(page.text.length).toBeLessThanOrEqual(16000);
+  expect(page.truncated).toBe(true);
+});
+
+test('kept blocks stay in page order', () => {
+  productPage();
+  const { text } = extractPageInPage({});
+  expect(text.indexOf('LG 27GR75Q')).toBeLessThan(text.indexOf('$329.99'));
+  expect(text.indexOf('$329.99')).toBeLessThan(text.indexOf('4.6 out of 5 stars'));
+});
+
+test('numbers interactive elements with labels and kinds', () => {
+  productPage();
+  const { elements } = extractPageInPage({});
+  const byLabel = Object.fromEntries(elements.map((e) => [e.label, e]));
+  expect(byLabel['Search'].kind).toBe('input');
+  expect(byLabel['Add to Cart'].kind).toBe('button');
+  expect(byLabel['See all reviews'].kind).toBe('link');
+  expect(elements.map((e) => e.n)).toEqual(elements.map((_, i) => i + 1));
+  expect(document.querySelector(`[data-lsc-n="${byLabel['Add to Cart'].n}"]`).getAttribute('aria-label')).toBe('Add to Cart');
+});
+
+test('a huge page is capped at 150 elements and stays fast', () => {
+  document.body.innerHTML = '<main>' + Array.from({ length: 5000 }, (_, i) => `<button>Button ${i}</button>`).join('') + '</main>';
+  const t0 = performance.now();
+  const page = extractPageInPage({});
+  expect(performance.now() - t0).toBeLessThan(500);
+  expect(page.elements.length).toBe(150);
+  expect(page.truncated).toBe(true);
+});
+
+test('one enormous block cannot blow the budget', () => {
+  document.body.innerHTML = `<main><p>${'$5 word '.repeat(20000)}</p></main>`;
+  expect(extractPageInPage({}).text.length).toBeLessThanOrEqual(16000);
+});
+
+test('a page with no main falls back to the body', () => {
+  document.body.innerHTML = '<div><p>Used monitor $180 in Saskatoon</p></div>';
+  expect(extractPageInPage({}).text).toContain('Used monitor $180');
+});
+
+test('describes a search input', () => {
+  productPage();
+  const { elements } = extractPageInPage({});
+  const d = describeElementInPage(elements.find((e) => e.label === 'Search').n);
+  expect(d).toMatchObject({ tag: 'input', name: 'q', placeholder: 'Search', inForm: true, formIsSearch: true });
+});
+
+test('a button inside a form is described as a submit', () => {
+  document.body.innerHTML = '<main><form action="/checkout"><button>Continue</button></form></main>';
+  const { elements } = extractPageInPage({});
+  expect(describeElementInPage(elements[0].n)).toMatchObject({ tag: 'button', type: 'submit', label: 'Continue', inForm: true, formIsSearch: false });
+});
+
+test('describing or acting on a missing element fails softly', () => {
+  productPage();
+  extractPageInPage({});
+  expect(describeElementInPage(999)).toBe(null);
+  expect(actOnElementInPage(999, 'click')).toEqual({ ok: false, error: 'element 999 not found' });
+});
+
+test('typing sets the value and fires input and change', () => {
+  productPage();
+  const { elements } = extractPageInPage({});
+  const n = elements.find((e) => e.label === 'Search').n;
+  const input = document.querySelector('input[name=q]');
+  const fired = [];
+  input.addEventListener('input', () => fired.push('input'));
+  input.addEventListener('change', () => fired.push('change'));
+  expect(actOnElementInPage(n, 'type', 'monitor')).toEqual({ ok: true });
+  expect(input.value).toBe('monitor');
+  expect(fired).toEqual(['input', 'change']);
+});
+
+test('clicking clicks', () => {
+  productPage();
+  const { elements } = extractPageInPage({});
+  let clicked = 0;
+  document.querySelector('a[href="/reviews"]').addEventListener('click', (e) => { e.preventDefault(); clicked++; });
+  expect(actOnElementInPage(elements.find((e) => e.label === 'See all reviews').n, 'click')).toEqual({ ok: true });
+  expect(clicked).toBe(1);
+});
