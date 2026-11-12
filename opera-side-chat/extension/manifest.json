@@ -1,0 +1,67 @@
+{
+  "manifest_version": 3,
+  "name": "Local Side Chat",
+  "version": "0.1.0",
+  "description": "Side chat with the AI model running on this PC in LM Studio.",
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "tabs",
+    "scripting",
+    "tabCapture",
+    "downloads",
+    "sidePanel"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:1234/*",
+    "https://bestbuy.ca/*",
+    "https://*.bestbuy.ca/*",
+    "https://amazon.ca/*",
+    "https://*.amazon.ca/*",
+    "https://facebook.com/*",
+    "https://*.facebook.com/*",
+    "https://kijiji.ca/*",
+    "https://*.kijiji.ca/*",
+    "https://poshmark.ca/*",
+    "https://*.poshmark.ca/*",
+    "https://aliexpress.com/*",
+    "https://*.aliexpress.com/*",
+    "https://temu.com/*",
+    "https://*.temu.com/*",
+    "https://ebay.ca/*",
+    "https://*.ebay.ca/*",
+    "https://ebay.com/*",
+    "https://*.ebay.com/*",
+    "https://walmart.ca/*",
+    "https://*.walmart.ca/*",
+    "https://costco.ca/*",
+    "https://*.costco.ca/*",
+    "https://staples.ca/*",
+    "https://*.staples.ca/*",
+    "https://ca.camelcamelcamel.com/*",
+    "https://*.ca.camelcamelcamel.com/*",
+    "https://reddit.com/*",
+    "https://*.reddit.com/*",
+    "https://rtings.com/*",
+    "https://*.rtings.com/*",
+    "https://youtube.com/*",
+    "https://*.youtube.com/*"
+  ],
+  "optional_host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Local Side Chat"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "sidebar_action": {
+    "default_panel": "sidepanel.html",
+    "default_title": "Local Side Chat"
+  }
+}
