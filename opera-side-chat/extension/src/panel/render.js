@@ -63,7 +63,7 @@ export function renderReport(report, unverified = []) {
     ? `<h4>Unverified (not ranked)</h4><p class="r-dim">These had no link to a page that was actually opened, so they may be wrong.</p><ul class="r-list">${unverified.map((u) => `<li>${esc(u.name)} <span class="r-dim">${esc(u.site)}</span></li>`).join('')}</ul>`
     : '';
   const places = (report.places || []).length
-    ? `<h4>Places checked</h4><ul class="r-list r-places">${report.places.map((p) => `<li class="pl-${esc(p.result)}">${esc(p.site)}: ${esc(PLACE_LABEL[p.result] ?? p.result)}${p.count != null ? ` (${esc(p.count)})` : ''}${p.note ? ` · ${esc(p.note)}` : ''}</li>`).join('')}</ul>`
+    ? `<h4>Places checked</h4><ul class="r-list r-places">${report.places.map((p) => `<li class="pl-${esc(p.result)}">${link(p.url, p.site)}: ${esc(PLACE_LABEL[p.result] ?? p.result)}${p.count != null ? ` (${esc(p.count)})` : ''}${p.note ? ` · ${esc(p.note)}` : ''}</li>`).join('')}</ul>`
     : '';
   const notes = (report.notes || []).length ? `<h4>Notes</h4><ul class="r-list">${report.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : '';
   return sanitize(`<div class="report">
@@ -95,7 +95,7 @@ export function reportToMarkdown(report, unverified = []) {
     ...report.rejected.map((r) => `| ${cell(r.name)} | [${cell(r.site)}](${safeUrl(r.url)}) | ${formatMoney(r.total)} | ${cell(r.reason)} |`),
   ];
   if (unverified.length) lines.push('', '## Unverified (not ranked)', ...unverified.map((u) => `- ${u.name} (${u.site})`));
-  if (report.places?.length) lines.push('', '## Places checked', ...report.places.map((p) => `- ${p.site}: ${PLACE_LABEL[p.result] ?? p.result}${p.note ? ` (${p.note})` : ''}`));
+  if (report.places?.length) lines.push('', '## Places checked', ...report.places.map((p) => `- ${safeUrl(p.url) ? `[${p.site}](${safeUrl(p.url)})` : p.site}: ${PLACE_LABEL[p.result] ?? p.result}${p.note ? ` (${p.note})` : ''}`));
   if (report.notes?.length) lines.push('', '## Notes', ...report.notes.map((n) => `- ${n}`));
   return lines.join('\n') + '\n';
 }

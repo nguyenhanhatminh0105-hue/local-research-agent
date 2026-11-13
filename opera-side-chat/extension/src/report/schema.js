@@ -106,7 +106,7 @@ export function normalizeReport(raw) {
     requirements: list(raw.requirements).map(String),
     preferencesApplied: list(raw.preferencesApplied).map(String),
     notes: list(raw.notes).map(String),
-    places: list(raw.places).filter(isObj).map((p) => ({ count: null, note: '', ...p, result: pick(p.result, ['found', 'nothing_suitable', 'skipped', 'blocked'], placeResult) })),
+    places: list(raw.places).filter(isObj).map((p) => ({ count: null, note: '', ...p, url: typeof p.url === 'string' ? p.url : '', result: pick(p.result, ['found', 'nothing_suitable', 'skipped', 'blocked'], placeResult) })),
     items: Array.isArray(raw.items) ? raw.items.filter(isObj).map((it) => ({
       ...it,
       condition: it.condition ?? '',
@@ -179,6 +179,14 @@ export class VisitLedger {
   }
 }
 
+// The most recent search page opened on the site with this name ('' if none).
+function searchLinkFor(site, ledger) {
+  const squash = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const keys = [squash(site), squash(String(site ?? '').split(' ')[0])].filter((k) => k.length >= 4);
+  const match = [...ledger.urls].reverse().find((url) => isSearchPage(url) && keys.some((k) => squash(new URL(url).hostname).includes(k)));
+  return match || '';
+}
+
 // Listings whose link was never opened are set aside as unverified instead of shown as findings.
 // A potential item must link its own listing page; a rejected entry may link the search page it was seen on.
 export function groundReport(report, ledger) {
@@ -187,10 +195,12 @@ export function groundReport(report, ledger) {
   const items = report.items.filter(ownPage);
   const rejected = report.rejected.filter(visited);
   const unverified = [...report.items.filter((e) => !ownPage(e)), ...report.rejected.filter((e) => !visited(e))];
+  // Each place checked links to the search that was really run there.
+  const places = (report.places || []).map((p) => ({ ...p, url: p.url && ledger.has(p.url) ? p.url : searchLinkFor(p.site, ledger) }));
   const picked = report.items[(report.verdict?.item ?? 0) - 1];
   const at = picked ? items.indexOf(picked) : -1;
   return {
-    report: { ...report, items, rejected, verdict: { ...report.verdict, item: at >= 0 ? at + 1 : null } },
+    report: { ...report, places, items, rejected, verdict: { ...report.verdict, item: at >= 0 ? at + 1 : null } },
     unverified,
   };
 }
@@ -199,7 +209,7 @@ const EXAMPLE = {
   verdict: { decision: 'buy', item: 1, reason: 'Why, using the price history.', until: null },
   requirements: ['27 inch', '1440p', 'Budget: $350 total'],
   preferencesApplied: ['Best Buy: store pickup only'],
-  places: [{ site: 'Best Buy', result: 'found', count: 2, note: '' }, { site: 'Temu', result: 'blocked', count: null, note: 'CAPTCHA' }],
+  places: [{ site: 'Best Buy', result: 'found', count: 2, note: '', url: 'https://www.bestbuy.ca/en-ca/search?search=the+words+you+searched' }, { site: 'Temu', result: 'blocked', count: null, note: 'CAPTCHA', url: '' }],
   items: [{
     name: 'Exact model name', condition: 'New', site: 'Best Buy', location: 'Saskatoon pickup',
     url: 'https://www.bestbuy.ca/the-exact-page-you-opened', price: 329.99, currency: 'CAD', total: 366.29,
@@ -225,6 +235,6 @@ Rules for the JSON:
 - "price" and "total" are numbers in Canadian dollars after conversion. "total" is what the user pays in the end.
 - "verdict.decision" is "buy" or "wait". "verdict.item" is the position in "items" (1 for the first), or null.
 - "priceCheck.rating" is "good", "usual", "high" or "unknown". "scamCheck.status" is "passed", "caution", "failed" or "n/a".
-- "places[].result" is "found", "nothing_suitable", "skipped" or "blocked".
+- "places[].result" is "found", "nothing_suitable", "skipped" or "blocked". "places[].url" is the search address you opened on that site, so the user can see the same results. List every site you opened.
 - Put near-misses last in "items", with "nearMiss" saying what they miss. Otherwise "nearMiss" is null.
 - If you found nothing, return empty "items" with "decision": "wait" and say why in "reason".`;

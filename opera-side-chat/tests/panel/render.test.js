@@ -87,3 +87,13 @@ test('renderWatchUpdate lists new, changed and gone listings', () => {
   expect(md).toContain('was $349.99, now $299.99');
   expect(md).toContain('**GONE** LG 27GP850');
 });
+
+test('places checked link to the search that was run', () => {
+  const r = report({ places: [{ site: 'Best Buy', result: 'found', count: 2, note: '', url: 'https://www.bestbuy.ca/en-ca/search?search=1tb+nvme' }, { site: 'Temu', result: 'blocked', count: null, note: 'login', url: '' }] });
+  const html = renderReport(r, []);
+  expect(html).toContain('<a href="https://www.bestbuy.ca/en-ca/search?search=1tb+nvme"');
+  expect(html).toContain('Temu');
+  const md = reportToMarkdown(r, []);
+  expect(md).toContain('- [Best Buy](https://www.bestbuy.ca/en-ca/search?search=1tb+nvme): found');
+  expect(md).toContain('- Temu: blocked');
+});

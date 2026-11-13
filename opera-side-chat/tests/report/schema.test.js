@@ -135,3 +135,37 @@ describe('matching a cited link to a visited page', () => {
     expect(grounded.rejected.length).toBe(1);
   });
 });
+
+describe('search links for places checked', () => {
+  const ledgerOf = (...urls) => { const l = new VisitLedger(); urls.forEach((u) => l.add(u)); return l; };
+  const places = (list) => report({ items: [], rejected: [], places: list.map((p) => ({ result: 'nothing_suitable', count: null, note: '', ...p })) });
+
+  test('a missing search link is filled in from the search page that was opened', () => {
+    const l = ledgerOf('https://www.bestbuy.ca/en-ca/search?search=1tb+nvme', 'https://www.facebook.com/marketplace/saskatoon/search?query=1tb+nvme', 'https://www.memoryexpress.com/Search/Products?Search=1tb+nvme', 'https://ca.camelcamelcamel.com/search?sq=1tb+nvme');
+    const { report: r } = groundReport(places([{ site: 'Best Buy' }, { site: 'Facebook Marketplace' }, { site: 'Memory Express' }, { site: 'CamelCamelCamel' }]), l);
+    expect(r.places.map((p) => p.url)).toEqual([
+      'https://www.bestbuy.ca/en-ca/search?search=1tb+nvme',
+      'https://www.facebook.com/marketplace/saskatoon/search?query=1tb+nvme',
+      'https://www.memoryexpress.com/Search/Products?Search=1tb+nvme',
+      'https://ca.camelcamelcamel.com/search?sq=1tb+nvme',
+    ]);
+  });
+  test('the last search on a site wins, and listing pages are not used as the search link', () => {
+    const l = ledgerOf('https://www.kijiji.ca/b-saskatoon/1tb-nvme/k0l1700197', 'https://www.kijiji.ca/v-parts/saskatoon/ssd/170999', 'https://www.kijiji.ca/b-saskatoon/nvme-ssd/k0l1700197');
+    const { report: r } = groundReport(places([{ site: 'Kijiji' }]), l);
+    expect(r.places[0].url).toBe('https://www.kijiji.ca/b-saskatoon/nvme-ssd/k0l1700197');
+  });
+  test('a link the model gave is kept only if that page was opened', () => {
+    const l = ledgerOf('https://www.amazon.ca/s?k=1tb+nvme');
+    const { report: r } = groundReport(places([{ site: 'Amazon', url: 'https://www.amazon.ca/s?k=1tb+nvme' }, { site: 'eBay', url: 'https://www.ebay.ca/sch/i.html?_nkw=made+up' }]), l);
+    expect(r.places[0].url).toBe('https://www.amazon.ca/s?k=1tb+nvme');
+    expect(r.places[1].url).toBe('');
+  });
+  test('a site that was never opened gets no link', () => {
+    const { report: r } = groundReport(places([{ site: 'Temu' }]), ledgerOf('https://www.amazon.ca/s?k=x'));
+    expect(r.places[0].url).toBe('');
+  });
+  test('the format example shows a search link for each place', () => {
+    expect(extractJson(REPORT_FORMAT_INSTRUCTION).places[0].url).toMatch(/^https:/);
+  });
+});
