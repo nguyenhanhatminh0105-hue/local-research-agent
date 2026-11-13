@@ -1,4 +1,4 @@
-import { extractJson, validateReport, normalizeUrl, VisitLedger, groundReport, REPORT_FORMAT_INSTRUCTION } from '../../extension/src/report/schema.js';
+import { extractJson, validateReport, normalizeReport, normalizeUrl, isSearchPage, VisitLedger, groundReport, REPORT_FORMAT_INSTRUCTION } from '../../extension/src/report/schema.js';
 import { item, report } from './fixtures.js';
 
 describe('extractJson', () => {
@@ -61,4 +61,77 @@ test('the format instruction replaces step 6 and shows the shape', () => {
   expect(REPORT_FORMAT_INSTRUCTION).toContain("Instead of step 6's Markdown file");
   const example = extractJson(REPORT_FORMAT_INSTRUCTION);
   expect(validateReport(example)).toEqual({ ok: true, errors: [] });
+});
+
+describe('normalizeReport forgives small slips but not missing facts', () => {
+  test('unknown place results are mapped to the nearest allowed word', () => {
+    const r = normalizeReport(report({ places: [
+      { site: 'Temu', result: 'blocked_login', count: null, note: '' },
+      { site: 'Reddit', result: 'CAPTCHA', count: null, note: '' },
+      { site: 'Poshmark', result: 'no results', count: 0, note: '' },
+      { site: 'Costco', result: 'not checked', count: null, note: '' },
+      { site: 'Amazon', result: 'Found', count: 3, note: '' },
+    ] }));
+    expect(r.places.map((p) => p.result)).toEqual(['blocked', 'blocked', 'nothing_suitable', 'skipped', 'found']);
+    expect(validateReport(r).ok).toBe(true);
+  });
+  test('prices written as text become numbers', () => {
+    const r = normalizeReport(report({ items: [item({ price: '$1,299.99', total: 'CA$1,442.99' })], rejected: [{ name: 'x', site: 'eBay', url: 'https://www.ebay.ca/itm/1', total: '$200', reason: 'r' }] }));
+    expect(r.items[0].price).toBe(1299.99);
+    expect(r.items[0].total).toBe(1442.99);
+    expect(r.rejected[0].total).toBe(200);
+  });
+  test('missing optional parts get safe defaults', () => {
+    const raw = report({ items: [item({ priceCheck: undefined, scamCheck: { status: 'N/A' }, nearMiss: undefined, location: undefined })] });
+    delete raw.notes; delete raw.preferencesApplied; delete raw.places;
+    const r = normalizeReport(raw);
+    expect(r.items[0].priceCheck).toEqual({ rating: 'unknown', note: '' });
+    expect(r.items[0].scamCheck.status).toBe('n/a');
+    expect(r.items[0].nearMiss).toBe(null);
+    expect(validateReport(r).ok).toBe(true);
+  });
+  test('a price that is not a number at all still fails validation', () => {
+    const r = normalizeReport(report({ items: [item({ total: 'cheap' })] }));
+    expect(validateReport(r).ok).toBe(false);
+  });
+  test('the input is not modified, and junk does not throw', () => {
+    const raw = report({ places: [{ site: 'A', result: 'weird' }] });
+    normalizeReport(raw);
+    expect(raw.places[0].result).toBe('weird');
+    expect(normalizeReport(null)).toBe(null);
+  });
+});
+
+describe('matching a cited link to a visited page', () => {
+  const visited = (...urls) => { const l = new VisitLedger(); urls.forEach((u) => l.add(u)); return l; };
+  test('a listing page matches even when the visit had extra parameters', () => {
+    const l = visited('https://www.aliexpress.com/item/1005009553120779.html?aem_p4p_detail=2026&algo_pvid=9438&pdp_npi=6%40dis');
+    expect(l.has('https://www.aliexpress.com/item/1005009553120779.html')).toBe(true);
+    expect(visited('https://www.facebook.com/marketplace/item/3214571902064454?referral_code=null').has('https://www.facebook.com/marketplace/item/3214571902064454/')).toBe(true);
+  });
+  test('a different listing on the same site does not match', () => {
+    expect(visited('https://www.aliexpress.com/item/111.html?x=1').has('https://www.aliexpress.com/item/222.html')).toBe(false);
+  });
+  test('search pages only match with the same search words', () => {
+    const l = visited('https://www.amazon.ca/s?k=1tb+nvme');
+    expect(l.has('https://www.amazon.ca/s?k=1tb+nvme')).toBe(true);
+    expect(l.has('https://www.amazon.ca/s?k=rtx+5090')).toBe(false);
+  });
+  test('isSearchPage tells search pages from listing pages', () => {
+    for (const u of ['https://www.amazon.ca/s?k=ssd', 'https://www.bestbuy.ca/en-ca/search?search=ssd', 'https://www.ebay.ca/sch/i.html?_nkw=ssd', 'https://www.newegg.ca/p/pl?d=ssd', 'https://www.kijiji.ca/b-saskatoon/ssd/k0l1700197', 'https://www.facebook.com/marketplace/saskatoon/search?query=ssd', 'https://www.aliexpress.com/w/wholesale-ssd.html', 'https://www.memoryexpress.com/Search/Products?Search=ssd', 'https://www.walmart.ca/'])
+      expect(isSearchPage(u), u).toBe(true);
+    for (const u of ['https://www.amazon.ca/dp/B0CHGT1KFJ', 'https://www.bestbuy.ca/en-ca/product/samsung-990/17232101', 'https://www.ebay.ca/itm/123456789', 'https://www.newegg.ca/p/N82E16820147860', 'https://www.kijiji.ca/v-system-components/saskatoon/ssd/1701234567', 'https://www.facebook.com/marketplace/item/3214571902064454', 'https://www.aliexpress.com/item/1005009553120779.html', 'https://www.memoryexpress.com/Products/MX00123456'])
+      expect(isSearchPage(u), u).toBe(false);
+  });
+  test('an item that links a search page instead of its own page is unverified', () => {
+    const search = 'https://www.facebook.com/marketplace/saskatoon/search?query=1tb+nvme+ssd';
+    const { report: grounded, unverified } = groundReport(report({ items: [item({ name: 'Lexar', url: search })], rejected: [] }), visited(search));
+    expect(grounded.items).toEqual([]);
+    expect(unverified.map((u) => u.name)).toEqual(['Lexar']);
+  });
+  test('a rejected entry may point at the search page where it was seen', () => {
+    const search = 'https://www.newegg.ca/p/pl?d=1tb+nvme';
+    const { report: grounded } = groundReport(report({ items: [], rejected: [{ name: 'Team NV5000', site: 'Newegg', url: search, total: 199.99, reason: 'over budget' }] }), visited(search));
+    expect(grounded.rejected.length).toBe(1);
+  });
 });

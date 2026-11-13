@@ -83,7 +83,49 @@ export function validateReport(obj) {
   return { ok: errors.length === 0, errors };
 }
 
-const TRACKING = /^(utm_.*|ref|ref_|fbclid|tag|_trkparms)$/i;
+const toNumber = (v) => {
+  if (typeof v !== 'string') return v;
+  const n = Number(v.replace(/[^0-9.]/g, ''));
+  return /\d/.test(v) && Number.isFinite(n) ? n : v;
+};
+const pick = (value, allowed, fallback) => {
+  const v = String(value ?? '').toLowerCase().trim();
+  return allowed.includes(v) ? v : fallback(v);
+};
+const placeResult = (v) => (/block|captcha|login|denied/.test(v) ? 'blocked' : /skip|not checked|n\/a/.test(v) ? 'skipped' : /^found|^yes/.test(v) ? 'found' : 'nothing_suitable');
+
+// Tidies small slips a local model makes (a label outside the allowed words, "$199.99" as
+// text, a missing optional part) so they don't sink a whole report. Facts are not invented:
+// a missing price or link still fails validation or grounding afterwards.
+export function normalizeReport(raw) {
+  if (!isObj(raw)) return raw;
+  const list = (v) => (Array.isArray(v) ? v : []);
+  return {
+    ...raw,
+    verdict: isObj(raw.verdict) ? { item: null, until: null, ...raw.verdict, decision: pick(raw.verdict.decision, ['buy', 'wait'], (v) => (/buy/.test(v) ? 'buy' : 'wait')) } : raw.verdict,
+    requirements: list(raw.requirements).map(String),
+    preferencesApplied: list(raw.preferencesApplied).map(String),
+    notes: list(raw.notes).map(String),
+    places: list(raw.places).filter(isObj).map((p) => ({ count: null, note: '', ...p, result: pick(p.result, ['found', 'nothing_suitable', 'skipped', 'blocked'], placeResult) })),
+    items: Array.isArray(raw.items) ? raw.items.filter(isObj).map((it) => ({
+      ...it,
+      condition: it.condition ?? '',
+      location: it.location ?? '',
+      totalBreakdown: it.totalBreakdown ?? '',
+      ifItBreaks: it.ifItBreaks ?? '',
+      reviews: it.reviews ?? '',
+      currency: it.currency ?? 'CAD',
+      price: toNumber(it.price),
+      total: toNumber(it.total),
+      nearMiss: it.nearMiss ? String(it.nearMiss) : null,
+      priceCheck: { note: '', ...(isObj(it.priceCheck) ? it.priceCheck : {}), rating: pick(it.priceCheck?.rating, ['good', 'usual', 'high', 'unknown'], () => 'unknown') },
+      scamCheck: { note: '', ...(isObj(it.scamCheck) ? it.scamCheck : {}), status: pick(it.scamCheck?.status, ['passed', 'caution', 'failed', 'n/a'], (v) => (/pass/.test(v) ? 'passed' : /fail/.test(v) ? 'failed' : /caution|warn/.test(v) ? 'caution' : 'n/a')) },
+    })) : raw.items,
+    rejected: Array.isArray(raw.rejected) ? raw.rejected.filter(isObj).map((r) => ({ site: '', url: '', ...r, total: r.total == null ? null : toNumber(r.total) })) : raw.rejected,
+  };
+}
+
+const TRACKING =/^(utm_.*|ref|ref_|fbclid|tag|_trkparms)$/i;
 
 export function normalizeUrl(url) {
   let u;
@@ -98,29 +140,53 @@ export function normalizeUrl(url) {
   return u.href;
 }
 
+const SEARCH_PATH = /^\/$|\/search(\/|$)|(^|\/)s$|\/sch\/|\/p\/pl$|\/b-|\/w\/wholesale|\/results/i;
+
+// A search or home page, as opposed to one listing's own page.
+export function isSearchPage(url) {
+  try {
+    return SEARCH_PATH.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
+
+const pathKey = (url) => {
+  const u = new URL(url);
+  return u.origin + u.pathname.replace(/\/$/, '');
+};
+
 // Every page the research window loaded during one search.
 export class VisitLedger {
   constructor() {
     this.urls = new Set();
+    this.listingPaths = new Set();
   }
 
   add(url) {
     const n = normalizeUrl(url);
-    if (n) this.urls.add(n);
+    if (!n) return;
+    this.urls.add(n);
+    if (!isSearchPage(n)) this.listingPaths.add(pathKey(n));
   }
 
+  // A listing page is identified by its path, so extra parameters on the visit don't matter.
+  // A search page only counts with the same search words.
   has(url) {
     const n = normalizeUrl(url);
-    return n !== '' && this.urls.has(n);
+    if (n === '') return false;
+    return this.urls.has(n) || (!isSearchPage(n) && this.listingPaths.has(pathKey(n)));
   }
 }
 
 // Listings whose link was never opened are set aside as unverified instead of shown as findings.
+// A potential item must link its own listing page; a rejected entry may link the search page it was seen on.
 export function groundReport(report, ledger) {
   const visited = (entry) => !!entry?.url && ledger.has(entry.url);
-  const items = report.items.filter(visited);
+  const ownPage = (entry) => visited(entry) && !isSearchPage(entry.url);
+  const items = report.items.filter(ownPage);
   const rejected = report.rejected.filter(visited);
-  const unverified = [...report.items, ...report.rejected].filter((e) => !visited(e));
+  const unverified = [...report.items.filter((e) => !ownPage(e)), ...report.rejected.filter((e) => !visited(e))];
   const picked = report.items[(report.verdict?.item ?? 0) - 1];
   const at = picked ? items.indexOf(picked) : -1;
   return {
@@ -153,7 +219,9 @@ export const REPORT_FORMAT_INSTRUCTION = `Instead of step 6's Markdown file, rep
 ${JSON.stringify(EXAMPLE)}
 
 Rules for the JSON:
-- "url" is the exact address of the listing page you opened with open_page. Listings without one are thrown away.
+- Start your reply with the opening { of the JSON. No introduction and no summary before it.
+- In "items", "url" is the listing's own page: the address on the "URL:" line after you opened it. An item whose link is a search page, or a page you never opened, is thrown away.
+- In "rejected", "url" may be the search page where you saw the item. One entry per item, with its exact name and price.
 - "price" and "total" are numbers in Canadian dollars after conversion. "total" is what the user pays in the end.
 - "verdict.decision" is "buy" or "wait". "verdict.item" is the position in "items" (1 for the first), or null.
 - "priceCheck.rating" is "good", "usual", "high" or "unknown". "scamCheck.status" is "passed", "caution", "failed" or "n/a".

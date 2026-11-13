@@ -1,6 +1,6 @@
 // Pure helpers for a model turn: saved chat messages -> model input, and model reply -> report.
 
-import { extractJson, validateReport, groundReport } from '../report/schema.js';
+import { extractJson, validateReport, normalizeReport, groundReport } from '../report/schema.js';
 
 // Saved chat messages -> what the model is sent. Tool steps of earlier turns are not replayed.
 export function toApiMessages(stored) {
@@ -40,9 +40,9 @@ export function readReport(final, ledger) {
   } catch {
     return { kind: 'broken', errors: ['the result was cut off or not valid JSON'] };
   }
-  const check = validateReport(parsed);
+  const normalized = normalizeReport(parsed);
+  const check = validateReport(normalized);
   if (!check.ok) return { kind: 'broken', errors: check.errors };
-  const normalized = { preferencesApplied: [], notes: [], places: [], ...parsed };
   const { report, unverified } = groundReport(normalized, ledger);
   return { kind: 'report', report, unverified };
 }
