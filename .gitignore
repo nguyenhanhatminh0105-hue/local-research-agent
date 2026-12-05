@@ -2,3 +2,13 @@ node_modules/
 opera-side-chat/extension/skills/
 spike/
 .superpowers/
+
+# Orchestrator data that stays on this PC: the research browser profile (sign-ins), raw run
+# logs, job applications, coding-task runs and checks for another project, test outputs.
+orchestrator/research/.profile/
+orchestrator/research/runs/
+orchestrator/jobs/
+orchestrator/tasks/
+orchestrator/checks/
+orchestrator/skilltests/out/
+orchestrator/node_modules/

@@ -6,11 +6,20 @@ Nothing is sent to any AI company. The extension itself only connects to LM Stud
 
 ## Install
 
-1. Open `opera://extensions` in Opera GX.
-2. Turn on **Developer mode** (top right).
-3. Click **Load unpacked** and choose `C:\Users\Beep Bob\LocalAI\opera-side-chat\extension`.
-4. Click **Details** on Local Side Chat and turn on **Allow in private mode**. Research runs in private windows and stops if this is off.
-5. Click the extension's toolbar button, or its icon in Opera's sidebar, to open the panel.
+1. Copy the skills into the extension. From a fresh clone, use the repo's own copy in `skills/`:
+
+   ```
+   cd opera-side-chat
+   npm install
+   npm run copy-skills -- ../skills
+   ```
+
+   For your shopping preferences, copy `skills/product-research/preferences.example.md` to `preferences.md` first, or set them later in the panel's Settings.
+2. Open `opera://extensions` in Opera GX.
+3. Turn on **Developer mode** (top right).
+4. Click **Load unpacked** and choose `opera-side-chat\extension`.
+5. Click **Details** on Local Side Chat and turn on **Allow in private mode**. Research runs in private windows and stops if this is off.
+6. Click the extension's toolbar button, or its icon in Opera's sidebar, to open the panel.
 
 Before the first product search:
 
@@ -48,7 +57,7 @@ lms load qwen/qwen3.5-27b --context-length 65536
 
 With a 32k context, set `researchConcurrency` to 1 (or turn the steps off with `stagedResearch: false`) in the panel's saved settings. Follow-up messages and **Watch this** re-checks still use a single conversation.
 
-To watch what the model is doing step by step (prompt sizes, each action, and warnings when it repeats itself or gets cut off), run `node monitor.mjs` in `C:\Users\Beep Bob\LocalAI\orchestrator`.
+To watch what the model is doing step by step (prompt sizes, each action, and warnings when it repeats itself or gets cut off), run `node monitor.mjs` in `orchestrator`.
 
 ## Private research
 
@@ -71,19 +80,21 @@ These are enforced in code, not just in the instructions:
 
 ## Changing the skill
 
-The skill's files live in `C:\Users\Beep Bob\.lmstudio\skills\product-research\`. After editing them:
+The skill's files live in `%USERPROFILE%\.lmstudio\skills\product-research\`. After editing them:
 
 ```
-cd "C:\Users\Beep Bob\LocalAI\opera-side-chat"
+cd "opera-side-chat"
 npm run copy-skills
 ```
 
 Then press **Reload** on the extension in `opera://extensions`. Your shopping preferences are edited in the panel's Settings instead; the panel keeps its own copy.
 
+To refresh the public copy in the repo's `skills/` folder (product-research, coding and design; never `preferences.md` or other skills), run `npm run snapshot-skills`.
+
 ## Keeping LM Studio offline
 
 ```
-powershell -ExecutionPolicy Bypass -File "C:\Users\Beep Bob\LocalAI\lmstudio-internet.ps1" block
+powershell -ExecutionPolicy Bypass -File "lmstudio-internet.ps1" block
 ```
 
 Use `allow` to download a model or update LM Studio, and `status` to check. This doesn't affect the extension.
@@ -95,4 +106,4 @@ npm install
 npm test
 ```
 
-Tests cover the safety rules, the LM Studio connection, storage, page reading, the report checks, the agent loop and watch-mode timing. The parts that need a real browser (screenshots, recording, the panel itself) are checked by hand in Opera GX.
+Tests cover the safety rules, the LM Studio connection, storage, page reading, the report checks, the agent loop, the staged search, the background runner and watch-mode timing. The parts that need a real browser (screenshots, recording, the panel itself) are checked by hand in Opera GX.

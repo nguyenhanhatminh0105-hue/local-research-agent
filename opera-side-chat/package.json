@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
-    "copy-skills": "node scripts/copy-skills.mjs"
+    "copy-skills": "node scripts/copy-skills.mjs",
+    "snapshot-skills": "node scripts/snapshot-skills.mjs"
   },
   "devDependencies": {
     "dompurify": "3.2.4",

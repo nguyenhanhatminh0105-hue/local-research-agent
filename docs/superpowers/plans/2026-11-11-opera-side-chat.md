@@ -8,13 +8,13 @@
 
 **Tech Stack:** JavaScript (ES2022 modules), Chrome extension APIs (MV3) in Opera GX 139, IndexedDB, Vitest 2.1.9 + jsdom 25.0.1 + fake-indexeddb 6.0.0 for tests, vendored `marked` 15.0.7 and `dompurify` 3.2.4 for Markdown rendering. Node 24 for tests and the build script only.
 
-**Spec:** `C:\Users\Beep Bob\LocalAI\docs\2026-11-11-opera-side-chat-design.md`
+**Spec:** `docs\2026-11-11-opera-side-chat-design.md`
 
 **Deviation from spec, called out for the reviewer:** the spec puts the agent loop in the background service worker. This plan puts it in the side panel page. MV3 service workers get stopped when idle, which would break 20-to-40-minute research runs. And the user wants model work to stop whenever the panel is closed. Consequence: a product search also stops if the panel is closed. The partial notes are kept and the run can be restarted.
 
 ## Global Constraints
 
-- Project root: `C:\Users\Beep Bob\LocalAI\opera-side-chat\`. Extension files in `extension/`, tests in `tests/`, build script in `scripts/`.
+- Project root: `opera-side-chat\`. Extension files in `extension/`, tests in `tests/`, build script in `scripts/`.
 - Target browser: Opera GX 139.0.6053.63, loaded unpacked from `opera://extensions` with Developer mode on.
 - LM Studio defaults: base URL `http://127.0.0.1:1234`, model `qwen/qwen3.5-27b`, context 32,768 tokens. Both are editable in settings.
 - The extension's only network destination of its own is the LM Studio base URL. No other `fetch` anywhere. Site traffic only happens as page loads in the research window.
@@ -24,7 +24,7 @@
 - Page text sent to the model is at most 4,000 tokens per page, estimated at 4 characters per token. `read_page` lists at most 150 interactive elements.
 - Human pace: at least 3,000 ms plus 0 to 2,000 ms of random jitter between page loads on the same site. One research tab at a time.
 - Watch mode: second-hand sites (Marketplace, Kijiji) every 30 minutes, everything else every 24 hours, **only while the panel is open**. No notifications, badges or sounds.
-- The skill files in `C:\Users\Beep Bob\.lmstudio\skills\` are never modified by the extension or the build script.
+- The skill files in `%USERPROFILE%\.lmstudio\skills\` are never modified by the extension or the build script.
 - Git: repo-local identity `nguyenhanhatminh0105-hue <254427309+nguyenhanhatminh0105-hue@users.noreply.github.com>`. No Claude or Co-Authored-By trailers. Small commits. No pushing.
 - User-facing text uses plain language. The LM Studio-down message reads exactly: `LM Studio isn't running. Open LM Studio, then press Retry.`
 
@@ -43,8 +43,8 @@
 Manual task needing the user. Nothing from it is kept except `docs/spike-results.md`.
 
 **Files:**
-- Create: `C:\Users\Beep Bob\LocalAI\spike\manifest.json`, `spike\background.js`, `spike\panel.html`, `spike\panel.js`
-- Create: `C:\Users\Beep Bob\LocalAI\opera-side-chat\docs\spike-results.md`
+- Create: `spike\manifest.json`, `spike\background.js`, `spike\panel.html`, `spike\panel.js`
+- Create: `opera-side-chat\docs\spike-results.md`
 
 **Checks** (each gets a button in `panel.html` that prints its result on the page):
 1. **Side panel:** the manifest declares both `"side_panel": {"default_path": "panel.html"}` with the `sidePanel` permission, and Opera's `"sidebar_action": {"default_panel": "panel.html", "default_title": "Local chat"}`. Record which one shows the panel.
@@ -56,7 +56,7 @@ Manual task needing the user. Nothing from it is kept except `docs/spike-results
 7. **Unfocused research window:** `chrome.windows.create({url: 'https://www.kijiji.ca', focused: false, state: 'normal', width: 1280, height: 900})`, then `chrome.tabs.captureVisibleTab(windowId)`. Record whether the screenshot works while the window isn't focused.
 
 - [ ] **Step 1: Write the spike extension** with the seven buttons above.
-- [ ] **Step 2: The user loads `C:\Users\Beep Bob\LocalAI\spike` in `opera://extensions`** (Developer mode, Load unpacked), with LM Studio running, and clicks each button.
+- [ ] **Step 2: The user loads `spike` in `opera://extensions`** (Developer mode, Load unpacked), with LM Studio running, and clicks each button.
 - [ ] **Step 3: Record results** in `docs/spike-results.md`: one line per check with works / fails / fallback used, plus the exact tool-call response shape and the thinking-off option that worked.
 - [ ] **Step 4: Adjust the plan if needed:**
   - Check 1 decides the manifest key in Task 2.
@@ -78,7 +78,7 @@ Manual task needing the user. Nothing from it is kept except `docs/spike-results
 **Interfaces:**
 - Produces: `npm test` runs Vitest. The manifest grants the permissions later tasks use.
 
-- [ ] **Step 1: `git init` in `C:\Users\Beep Bob\LocalAI`**, then set the repo-local identity from Global Constraints. `.gitignore` covers `node_modules/`, `opera-side-chat/extension/skills/`, `spike/`.
+- [ ] **Step 1: `git init` in `the repo root`**, then set the repo-local identity from Global Constraints. `.gitignore` covers `node_modules/`, `opera-side-chat/extension/skills/`, `spike/`.
 - [ ] **Step 2: Write `package.json`** with devDependencies `vitest@2.1.9`, `jsdom@25.0.1`, `fake-indexeddb@6.0.0`, `marked@15.0.7`, `dompurify@3.2.4`, `"type": "module"`, and scripts `"test": "vitest run"` and `"copy-skills": "node scripts/copy-skills.mjs"`. Run `npm install`, then copy the two vendor files.
 - [ ] **Step 3: Write the failing test** `tests/manifest.test.js`:
 
@@ -515,7 +515,7 @@ test('walls', () => {
 ### Task 14: LM Studio idle unload and final checks
 
 **Files:**
-- Modify: `C:\Users\Beep Bob\.lmstudio\settings.json` (only `developer.jitModelTTL.ttlSeconds`)
+- Modify: `%USERPROFILE%\.lmstudio\settings.json` (only `developer.jitModelTTL.ttlSeconds`)
 - Create: `opera-side-chat/README.md`
 
 - [ ] **Step 1: With LM Studio fully closed, set `developer.jitModelTTL.ttlSeconds` to `600`** in `settings.json`, leaving everything else unchanged. Reopen LM Studio, and confirm the setting still reads 600 in the file and in LM Studio's developer settings.

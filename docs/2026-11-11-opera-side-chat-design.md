@@ -47,8 +47,8 @@ This is the first piece of a larger personal system (specialists for creative co
   - The server is bound to `127.0.0.1`, **CORS is off**, and prompt logging is off. Keep CORS off: the extension must call the server from its own extension context with a host permission for `http://127.0.0.1:1234/*`, not from web pages.
   - Just-in-time model loading is on: a request names the model and LM Studio loads it if needed (about 9 to 17 seconds). LM Studio unloads a model loaded this way after it has been idle for a set time, currently 1 hour, which keeps about 20 GB of graphics memory in use after the panel closes. **Change this to 10 minutes** in LM Studio's developer settings, so the graphics memory frees up soon after the user stops using the panel. (Decided during review, not by the user.)
   - **The LM Studio app has closed by itself once mid-answer.** When the app isn't running, the server isn't either.
-- **Firewall:** `C:\Users\Beep Bob\LocalAI\lmstudio-internet.ps1 block|allow|status` blocks LM Studio from the internet. This doesn't affect the extension.
-- **The skill files** live at `C:\Users\Beep Bob\.lmstudio\skills\product-research\` (`SKILL.md`, `references/sites.md`, `references/report-template.md`, `preferences.md`), in the standard Agent Skills format. These are the source of truth for the skill's behaviour.
+- **Firewall:** `lmstudio-internet.ps1 block|allow|status` blocks LM Studio from the internet. This doesn't affect the extension.
+- **The skill files** live at `%USERPROFILE%\.lmstudio\skills\product-research\` (`SKILL.md`, `references/sites.md`, `references/report-template.md`, `preferences.md`), in the standard Agent Skills format. These are the source of truth for the skill's behaviour.
 - The extension can't read files on disk by itself.
 
 ## What the user decided
@@ -161,7 +161,7 @@ LM Studio address (default `http://127.0.0.1:1234`), model id (default `qwen/qwe
 - Exact wording of the blocked-button and search-field patterns, as long as the tests cover the cases above.
 - How the research window is positioned (it must be capturable for screenshots, so not minimised).
 - Visual design of the panel, within normal Opera GX look and feel (light and dark).
-- A small build script that copies the skill folder from `C:\Users\Beep Bob\.lmstudio\skills\` into the extension.
+- A small build script that copies the skill folder from `%USERPROFILE%\.lmstudio\skills\` into the extension.
 
 ## Verify early (these could change the plan)
 

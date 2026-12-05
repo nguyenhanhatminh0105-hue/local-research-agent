@@ -1,0 +1,12 @@
+{
+  "repo": "<path to the web app's repo>",
+  "brief": "ui-b-focus-rings.md",
+  "context": ["web/focus.html"],
+  "writable": ["web/src/styles/focus.css"],
+  "checks": [
+    "npm run build",
+    "node checks/ui/focus-rings.mjs \"<path to the web app's repo>\""
+  ],
+  "maxRounds": 5,
+  "maxTokens": 16000
+}
