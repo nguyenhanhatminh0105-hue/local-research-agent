@@ -1,13 +1,13 @@
 // Side panel entry point: conversations, the message list, settings.
-// All model work runs in this page, so closing the panel stops everything.
+// Chats and searches run in the background service worker (background.js), so they keep going
+// when the panel closes. Watch mode still runs in this page (see watch.js).
 
 import * as db from '../store/db.js';
-import { checkServer, LmUnavailableError } from '../lm/client.js';
+import { checkServer } from '../lm/client.js';
 import { ensureAllSites } from '../browser/capture.js';
 import { createComposer } from './composer.js';
-import { renderMarkdown, renderReport, reportToMarkdown, renderToolEvent } from './render.js';
-import { runTurn, skills, RESEARCH_SKILL } from './session.js';
-import { splitResearchRequests } from './turn-helpers.js';
+import { renderMarkdown, renderReport, reportToMarkdown } from './render.js';
+import { skills, RESEARCH_SKILL } from './session.js';
 import { initWatch } from './watch.js';
 
 const LM_DOWN = "LM Studio isn't running. Open LM Studio, then press Retry.";
@@ -20,7 +20,7 @@ const el = (tag, props = {}, ...children) => {
 
 const list = $('messages');
 let current = null; // the open conversation
-let controller = null; // set while the model is working
+let busy = false; // a request (or a queue of searches) is running in the background
 let watchRunner = null;
 
 // ---------- banner ----------
@@ -59,6 +59,7 @@ function append(node) {
 
 function userEl(m) {
   const node = el('div', { className: 'msg user' });
+  if (m.id) node.dataset.id = m.id;
   const images = (m.attachments || []).flatMap((a) => (a.kind === 'image' ? [a.dataUrl] : a.kind === 'frames' ? a.frames.slice(0, 3).map((f) => f.dataUrl) : []));
   const chips = (m.attachments || []).filter((a) => a.kind !== 'image').map((a) => el('span', { className: 'chip' }, a.kind === 'frames' ? `${a.name}, ${a.frames.length} frames` : `Page: ${a.title || a.url}`));
   if (images.length || chips.length) node.append(el('div', { className: 'thumbs' }, ...images.map((src) => el('img', { src, alt: 'Attached image' })), ...chips));
@@ -168,11 +169,13 @@ function messageEl(m) {
   if (m.role === 'user') return userEl(m);
   const view = assistantView();
   view.finish(m);
+  view.root.dataset.id = m.id;
   return view.root;
 }
 
 async function renderConversation() {
   const messages = (await db.getMessages(current.id)).filter((m) => !m.meta?.hidden);
+  liveView = null; // its node goes with the old list
   list.replaceChildren(...messages.map(messageEl));
   if (!messages.length) {
     list.append(el('div', { className: 'empty' }, el('b', {}, 'Chat with the model on this PC'), 'Attach a screenshot, record the tab, read the page, or type @ to use a skill such as product-research.'));
@@ -182,87 +185,164 @@ async function renderConversation() {
 }
 
 // ---------- asking the model ----------
-function askApproval(domain, reason) {
-  return new Promise((resolve) => {
-    const card = el('div', { className: 'card' }, el('b', {}, `Allow research on ${domain}?`), el('div', { className: 'note' }, reason || 'The assistant wants to check this site.'));
-    const answer = async (ok) => {
-      // The browser also has to let the extension read that site; this click is the moment to ask.
-      if (ok) ok = await chrome.permissions.request({ origins: [`https://${domain}/*`, `https://*.${domain}/*`] }).catch(() => false);
-      card.replaceChildren(`${ok ? 'Allowed' : 'Not allowed'}: ${domain}`);
-      resolve(ok);
-    };
-    card.append(el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Allow', onclick: () => answer(true) }), el('button', { textContent: "Don't allow", onclick: () => answer(false) })));
-    append(card);
-    controller?.signal.addEventListener('abort', () => resolve(false));
-  });
+// The work runs in the background service worker: this page sends requests through a port and
+// shows the progress it hears back. Reopening the panel mid-search shows the search so far.
+let port = null;
+let liveView = null; // the reply being written in the open chat
+let liveText = '';
+let statusPending = false; // progress before the background's snapshot is already in the snapshot
+const approvalCards = new Map(); // question id -> { card, domain }
+
+function toBackground(msg) {
+  try {
+    port.postMessage(msg);
+  } catch {
+    showBanner('The extension was reloaded. Close and reopen this panel.');
+  }
 }
 
-async function respond({ loadSkills = [], conversation = current } = {}) {
-  controller = new AbortController();
-  composer.setBusy(true);
-  const view = assistantView();
-  append(view.root);
-  let live = '';
+function setBusy(value) {
+  busy = value;
+  composer.setBusy(value);
+}
 
-  const out = await runTurn({
-    conversationId: conversation.id,
-    signal: controller.signal,
-    thinking: $('think').checked,
-    loadSkills,
-    approveDomain: askApproval,
-    onEvent(ev) {
-      if (ev.type === 'reasoning') {
-        view.addReasoning(ev.text);
-        view.setStatus('Thinking…');
-      } else if (ev.type === 'content') {
-        live += ev.text;
-        view.setStatus('Answering…');
-        view.setLive(live);
-      } else if (ev.type === 'tool') {
-        live = '';
-        view.clearLive();
-        view.addStep(renderToolEvent(ev));
-        view.setStatus('Working…');
-      }
-    },
-  });
+const shown = (m) => list.querySelector(`[data-id="${m.id}"]`);
 
-  const meta = {};
-  if (out.error) {
-    meta.error = out.error.name === 'AbortError' ? 'stopped' : out.error instanceof LmUnavailableError ? 'lm-down' : 'failed';
-    meta.errorText = out.error.message;
-    if (meta.error === 'lm-down') showBanner(LM_DOWN, checkLmStudio);
-  } else if (!out.final.trim() && out.result.kind === 'text') {
-    meta.error = 'length';
+function startLiveView(snapshot = null) {
+  liveView = assistantView();
+  liveText = snapshot?.live || '';
+  append(liveView.root);
+  if (!snapshot) return;
+  if (snapshot.reasoning) liveView.addReasoning(snapshot.reasoning);
+  for (const line of snapshot.steps) liveView.addStep(line);
+  if (snapshot.live) liveView.setLive(snapshot.live);
+  liveView.setStatus(snapshot.status);
+}
+
+function showEvent(ev) {
+  if (!liveView) startLiveView();
+  if (ev.type === 'reasoning') {
+    liveView.addReasoning(ev.text);
+    liveView.setStatus('Thinking…');
+  } else if (ev.type === 'content') {
+    liveText += ev.text;
+    liveView.setStatus('Answering…');
+    liveView.setLive(liveText);
+  } else if (ev.type === 'tool') {
+    liveText = '';
+    liveView.clearLive();
+    liveView.addStep(ev.line);
+    liveView.setStatus('Working…');
   }
-  if (out.result.kind === 'broken') meta.broken = out.result.errors;
+}
 
-  const saved = await db.addMessage(conversation.id, {
-    role: 'assistant',
-    content: out.final || live,
-    reasoning: out.reasoning,
-    steps: out.steps.map((s) => renderToolEvent({ name: s.name, args: s.args, result: { text: s.text } })),
-    report: out.result.kind === 'report' ? out.result.report : undefined,
-    unverified: out.result.kind === 'report' ? out.result.unverified : undefined,
-    meta,
-  });
-  controller = null;
-  composer.setBusy(false);
-  if (current?.id === conversation.id) view.finish(saved);
-  else await db.setUnread(conversation.id, true).then(refreshUnread);
-  return saved;
+function askApproval({ id, domain, reason }) {
+  const card = el('div', { className: 'card' }, el('b', {}, `Allow research on ${domain}?`), el('div', { className: 'note' }, reason || 'The assistant wants to check this site.'));
+  const answer = async (ok) => {
+    // The browser also has to let the extension read that site; this click is the moment to ask.
+    if (ok) ok = await chrome.permissions.request({ origins: [`https://${domain}/*`, `https://*.${domain}/*`] }).catch(() => false);
+    approvalCards.delete(id);
+    card.replaceChildren(`${ok ? 'Allowed' : 'Not allowed'}: ${domain}`);
+    toBackground({ type: 'approve-answer', id, ok });
+  };
+  card.append(el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Allow', onclick: () => answer(true) }), el('button', { textContent: "Don't allow", onclick: () => answer(false) })));
+  approvalCards.set(id, { card, domain });
+  append(card);
+}
+
+function onBackground(msg) {
+  const here = msg.conversationId !== undefined && msg.conversationId === current?.id;
+  switch (msg.type) {
+    case 'status':
+      statusPending = false;
+      setBusy(msg.busy);
+      // A reply left half-written by a restarted service worker won't finish.
+      if (liveView && !msg.busy) liveView.setStatus('Stopped: the extension restarted.');
+      liveView = null;
+      if (msg.busy && here && msg.view) startLiveView(msg.view);
+      break;
+    case 'busy':
+      setBusy(msg.busy);
+      if (!msg.busy) liveView = null;
+      break;
+    case 'user-message':
+      if (here && !shown(msg.message)) {
+        append(userEl(msg.message));
+        list.scrollTop = list.scrollHeight;
+      }
+      break;
+    case 'turn-start':
+      if (here && !statusPending) startLiveView();
+      break;
+    case 'event':
+      if (here && !statusPending) showEvent(msg.ev);
+      break;
+    case 'turn-done': {
+      const m = msg.message;
+      if (m.meta?.error === 'lm-down') showBanner(LM_DOWN, checkLmStudio);
+      if (here && !shown(m)) {
+        if (liveView) {
+          liveView.finish(m);
+          liveView.root.dataset.id = m.id;
+        } else {
+          append(messageEl(m));
+        }
+      }
+      liveView = null;
+      if (msg.unread) refreshUnread();
+      break;
+    }
+    case 'approve':
+      askApproval(msg);
+      break;
+    case 'approve-cancel': {
+      const pending = approvalCards.get(msg.id);
+      pending?.card.replaceChildren(`Not answered: ${pending.domain}`);
+      approvalCards.delete(msg.id);
+      break;
+    }
+    case 'error':
+      showError(new Error(msg.message));
+      break;
+    default:
+      break;
+  }
+}
+
+// Tells the background which chat is open and asks for any search in progress.
+function announce() {
+  if (!port || !current) return;
+  toBackground({ type: 'viewing', conversationId: current.id });
+  statusPending = true;
+  toBackground({ type: 'status' });
+}
+
+function connect() {
+  try {
+    if (!chrome.runtime?.id) throw new Error('reloaded'); // this page belongs to the old copy
+    port = chrome.runtime.connect({ name: 'panel' });
+  } catch {
+    showBanner('The extension was reloaded. Close and reopen this panel.');
+    return;
+  }
+  port.onMessage.addListener(onBackground);
+  // The service worker can restart (the browser stops idle ones); connecting again starts it.
+  port.onDisconnect.addListener(() => setTimeout(connect, 500));
+  announce();
 }
 
 // Retry: hide the failed attempt from the model and the list, then ask again.
 async function retry(m, node) {
-  if (controller) return;
+  if (busy) return;
   await db.updateMessage(m.id, { meta: { ...m.meta, hidden: true } });
   node.remove();
-  if ((await checkLmStudio()).ok) await respond();
+  if (!(await checkLmStudio()).ok) return;
+  setBusy(true);
+  toBackground({ type: 'retry', conversationId: m.conversationId ?? current.id, thinking: $('think').checked });
 }
 
 async function send({ text, attachments, loadSkills }) {
-  if (controller) return;
+  if (busy) return;
   // The user comes first: a watch re-check in progress gives way and runs again later.
   watchRunner?.interrupt();
   // Research screenshots need the all-sites permission; this keypress or click is the moment to ask.
@@ -273,24 +353,15 @@ async function send({ text, attachments, loadSkills }) {
     await db.renameConversation(conversation.id, conversation.title);
     $('title').value = conversation.title;
   }
-  // Several "@product-research" requests in one message run one after the other, each with its own
-  // report, so the user can queue products and walk away. Stop (or LM Studio going down) ends the queue.
-  const parts = loadSkills.includes(RESEARCH_SKILL) ? splitResearchRequests(text, RESEARCH_SKILL) : [text];
-  for (const [i, part] of parts.entries()) {
-    const message = await db.addMessage(conversation.id, { role: 'user', content: part, attachments: i === 0 ? attachments : [] });
-    if (current?.id === conversation.id) {
-      append(userEl(message));
-      list.scrollTop = list.scrollHeight;
-    }
-    const saved = await respond({ loadSkills, conversation });
-    if (saved.meta?.error === 'stopped' || saved.meta?.error === 'lm-down') break;
-  }
+  // The background splits several "@product-research" requests into a queue and saves the messages.
+  setBusy(true);
+  toBackground({ type: 'send', conversationId: conversation.id, text, attachments, loadSkills, thinking: $('think').checked });
 }
 
 const composer = createComposer({
   getSkills: () => skills.loadSkillIndex().catch(() => []),
   onSend: (payload) => send(payload).catch(showError),
-  onStop: () => controller?.abort(),
+  onStop: () => toBackground({ type: 'stop' }),
   onError: showError,
 });
 
@@ -300,6 +371,7 @@ async function openConversation(conversation) {
   if (conversation.unread) await db.setUnread(conversation.id, false);
   await renderConversation();
   refreshUnread();
+  announce();
 }
 
 async function newConversation() {
@@ -382,12 +454,13 @@ $('set-prefs-save').onclick = async () => {
 
 // ---------- start ----------
 export const getCurrentConversation = () => current;
-export const isBusy = () => controller !== null;
+export const isBusy = () => busy;
 export { append as appendToList, messageEl, openConversation };
 
 await db.openDb();
 const existing = await db.listConversations();
 await openConversation(existing[0] || (await db.createConversation()));
+connect();
 checkLmStudio();
 composer.focus();
 
@@ -396,7 +469,7 @@ watchRunner = initWatch({
   messageActions,
   settingsSections,
   getCurrent: () => current,
-  isBusy: () => controller !== null,
+  isBusy: () => busy,
   useThinking: () => $('think').checked,
   showMessage: (m) => append(messageEl(m)),
   refreshUnread,

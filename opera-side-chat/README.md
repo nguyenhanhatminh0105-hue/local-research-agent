@@ -28,7 +28,8 @@ The first time you take a screenshot, record, read a page or start a product sea
 - **Skills:** type `@` and pick one, for example `@product-research 27 inch 1440p monitor under $350`.
 - **Several searches in one message:** start each one with `@product-research` (one per line). They run one after the other, each with its own report, so you can queue them and walk away. Stop ends the queue.
 - **Product research** opens a separate small window and browses there. Leave that window alone while it works. The result arrives as a chat message. **Show full table** opens it wide in a tab. **Save as file** saves a copy.
-- **Watch this** (on a research result) re-checks the search while the panel is open: second-hand sites every 30 minutes, everything else daily. Updates appear as new chat messages. Closing the panel stops everything.
+- **Closing the panel:** chats and searches run in the extension's background, so you can close the panel and they keep going. Open it again to see the progress so far, or the finished answer (a chat that finished while you were away gets the unread dot). A search can't ask you to allow a new site while the panel is closed, so it skips that site. Reloading the extension or closing Opera stops a search.
+- **Watch this** (on a research result) re-checks the search while the panel is open: second-hand sites every 30 minutes, everything else daily. Updates appear as new chat messages. Closing the panel stops watch mode (but not a search you started).
 
 ## How a product search runs
 
