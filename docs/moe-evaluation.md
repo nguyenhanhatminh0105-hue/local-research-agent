@@ -58,15 +58,37 @@ Then the real test: the same request in the browser panel, with the MoE doing ev
 | Listings noted by site agents | **29** | 8 |
 | Candidates in the report | **3** (Amazon, $54 to $68 per fan) | 0 |
 | Verdict | wait (correct: 11 fans can't be had for $200) | wait (correct) |
-| Replies that hit the 8k-token limit | **0** | 1 (eBay: thinking looped, no result) |
+| Replies that hit the 8k-token limit | **0** | 1 (eBay: thinking looped, 2 min lost) |
 
 What happened:
 
-- **Slower overall, not faster.** Each call was faster, but the MoE wrote twice as many tokens (mostly thinking), and its single slot meant site agents waited for each other. Its live writing speed was also less than half the offline 153 tok/s. The likeliest cause is the browser and a video sharing the GPU's last gigabyte with a model that needs 23.2 of 24 GB (not verified).
+- **Slower overall, not faster.** Each call was faster, but the MoE wrote twice as many tokens (mostly thinking), and its single slot meant site agents waited for each other. Its live writing speed was also less than half the offline 153 tok/s: other programs held GPU memory (the Windows desktop compositor alone 3.7 GB), so part of a model that needs 23.2 of 24 GB sat in system RAM (measured below).
 - **Less thorough.** Its site agents saved 8 notes against the 27B's 29, and the report had no candidates at all. The Amazon listings the 27B ranked ($54 to $68 per fan) never appeared. It did note three Best Buy listings, including a TL LCD Wireless 140 at $43.68, which the 27B's run didn't report.
-- **One thinking loop.** Writing eBay's closing line, it repeated the same paragraph until the 8,000-token limit and never answered. That cost two minutes and the site's result. The 27B didn't do this at its default settings.
+- **One thinking loop.** Writing eBay's closing line, it repeated the same paragraph until the 8,000-token limit. The agent loop's cut-off retry then got the line, so eBay's result was kept, but the loop cost two minutes. The 27B didn't do this at its default settings.
 
-**Decision:** the dense 27B stays as the agent's model. The MoE's speed only shows up in isolated replays: in the real pipeline its memory needs remove the parallelism, and its shorter browsing finds less. Things to try before testing it again: thinking off for site agents' closing lines, a lower token cap on those lines, and a loop stop in the streaming client.
+**Decision:** the dense 27B stays as the agent's model. The MoE's speed only shows up in isolated replays: in the real pipeline its memory needs remove the parallelism, and its shorter browsing finds less.
+
+### Fixes and tuning after the trial (2026-12-05)
+
+Fixes, each with a test, in the pipeline for both models:
+
+- **Loop stop.** The agent loop checks every 400 characters of a reply: if its last 300 characters already appeared twice, the reply is stopped and the step is asked again with thinking off. A second loop in a row ends that agent.
+- **No listing read without a note.** Before a site agent closes, the harness names any listing page it opened without saving a note, shows it the page text again, and gives it only `add_note`. In the recorded logs this would have asked for 9 notes in each run: the MoE's $48.55 Amazon fan, and also a Best Buy TL Wireless 140 single pack the 27B read and never noted.
+- **Closing turns think less.** The notes turn and the "reply with only the JSON line" turns run with thinking off.
+- **Plan keeps model numbers, drops "I don't need" items.** The planner keeps every model number the user lists, and only makes what the user requires a must-have.
+
+Tuning replays on the same recorded search (40 site steps each, `--sample 40 --skip report,check`, other programs open as usual):
+
+| Model, GPU offload, site thinking | Same action as the 27B's recording | Site-step minutes | Tokens per step | Writing speed | Model memory in system RAM |
+|---|---|---|---|---|---|
+| MoE, all on GPU, on | 22/40 | 4.8 | 300 | 70 tok/s | 3.8 GB |
+| MoE, all on GPU, off | 25/40 | 2.6 | 126 | 70 tok/s | 3.8 GB |
+| MoE, 90%, on | 24/40 | 4.2 | 308 | 85 tok/s | 1.2 GB |
+| MoE, 90%, off | 19/40 | 2.5 | 166 | 86 tok/s | 1.2 GB |
+| 27B, all on GPU, on (2026-12-04) | 27/40 | 5.7 | 160 | | |
+| 27B, all on GPU, off | 25/40 | 6.4 | 160 | 34 tok/s | 3.2 GB |
+
+Read: agreement moves by about 6 of 40 between runs at temperature 1.0, so these runs can't separate thinking on from off. Time can: thinking off halves the MoE's site steps, and doesn't change the 27B's (it already keeps its site thinking to a sentence). So site agents now run with thinking off when the model setting names the MoE (`siteThinking` in settings overrides it), and the 27B keeps its thinking. Loading the MoE at 90% GPU offload writes faster than full offload while other programs hold GPU memory (`lms load qwen/qwen3.6-35b-a3b --gpu 0.9`). To test the MoE again: close GPU-heavy programs first, and set the model setting to its own name rather than loading it under the 27B's identifier, so the extension can tell which model it is.
 
 ## Reproducing
 
@@ -76,6 +98,8 @@ lms log stream --source model --json > raw.jsonl
 # 2. replay it through each model (load one at a time)
 node orchestrator/research/moe-ab.mjs raw.jsonl --model qwen/qwen3.5-27b --sample 40 --out ab-27b.json
 node orchestrator/research/moe-ab.mjs raw.jsonl --model qwen/qwen3.6-35b-a3b --sample 40 --out ab-moe.json
+# site steps only, with thinking off for them (the tuning table)
+node orchestrator/research/moe-ab.mjs raw.jsonl --model qwen/qwen3.6-35b-a3b --sample 40 --skip report,check --no-think site --out ab-moe-nothink.json
 ```
 
 The raw captures stay out of the repo: they hold full page text from signed-in sites.

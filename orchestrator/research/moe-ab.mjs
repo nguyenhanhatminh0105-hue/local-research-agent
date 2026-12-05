@@ -1,7 +1,8 @@
 // A/B test of another model against a recorded staged search, without the browser: replays recorded
 // steps (the exact rendered prompts from a `lms log stream --source model --json` capture) through
 // /v1/completions, one at a time, and compares each reply with what the recorded model did.
-//   node research/moe-ab.mjs <raw.jsonl> --model <id> [--sample 40] [--skip report,check,plan] [--out results.json]
+//   node research/moe-ab.mjs <raw.jsonl> --model <id> [--sample 40] [--skip report,check,plan] [--no-think site,plan] [--out results.json]
+// --no-think: replay those step kinds with thinking off (the empty think block the chat template writes then).
 // Steps: every plan step, an even sample of site-agent steps, the last check step, the last report step.
 // Speed: time to first token (reading the prompt) and writing speed, measured from the stream.
 // Same chat template family only (Qwen3.5 / 3.6 / 4 share <|im_start|> and <function=...> calls).
@@ -70,9 +71,12 @@ async function complete(prompt, maxTokens) {
   return { text, finish, usage, ttft: ((first ?? end) - started) / 1000, total: (end - started) / 1000 };
 }
 
+const noThink = String(flag('--no-think', '')).split(',').filter(Boolean);
+const promptFor = (p) => (noThink.some((k) => p.kind.includes(k)) ? p.input.replace(/<think>\n$/, '<think>\n\n</think>\n\n') : p.input);
+
 const results = [];
 for (const [n, p] of picked.entries()) {
-  const r = await complete(p.input, p.kind === 'report' ? 12000 : 2000);
+  const r = await complete(promptFor(p), p.kind === 'report' ? 12000 : 2000);
   const rec = call(p.recorded), got = call(r.text);
   const row = { n, kind: p.kind, finish: r.finish, ttft: +r.ttft.toFixed(2), total: +r.total.toFixed(2), promptTokens: r.usage?.prompt_tokens, outTokens: r.usage?.completion_tokens, recorded: rec?.name ?? (jsonLine(p.recorded) ? 'JSON' : 'text'), got: got?.name ?? (jsonLine(r.text) ? 'JSON' : 'text') };
   row.sameAction = row.recorded === row.got;
@@ -91,7 +95,7 @@ for (const [n, p] of picked.entries()) {
 const siteRows = results.filter((r) => r.kind === 'one site');
 const sum = (rows, k) => rows.reduce((a, r) => a + (r[k] || 0), 0);
 const summary = {
-  model, steps: results.length,
+  model, noThink, steps: results.length,
   siteSameAction: `${siteRows.filter((r) => r.sameAction).length}/${siteRows.length}`,
   siteSameTarget: `${siteRows.filter((r) => r.sameTarget).length}/${siteRows.filter((r) => r.sameTarget !== undefined).length}`,
   siteNoCallNoJson: siteRows.filter((r) => r.got === 'text').length,

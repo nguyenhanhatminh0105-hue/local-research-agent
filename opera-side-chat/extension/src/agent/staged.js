@@ -24,6 +24,46 @@ const NO_COMMENTARY = 'Call the next tool straight away, with nothing written be
 const REPORT_MAX_TOKENS = 12000;
 const NO_TOOLS = { schemas: [], execute: async () => ({ text: 'There are no tools in this step.' }) };
 
+// Listings a site agent read but never noted. On 2026-12-05 the MoE's Amazon agent opened the
+// $48.55 TL Wireless 140, read it, went back without add_note and closed "nothing_suitable": the
+// report is built from notes, so the fan was lost. A listing is a page on the site's own host that
+// isn't one of its searches and has a digit in its path (an item number: /dp/B0..., /itm/123).
+const pageUrl = (text) => (/^URL: (\S+)/.exec(String(text ?? '')) ?? [])[1];
+const urlKey = (u) => {
+  try {
+    const x = new URL(u);
+    return { host: x.hostname.replace(/^www\./, ''), path: x.pathname.replace(/\/+$/, '') };
+  } catch {
+    return null;
+  }
+};
+function listingOf(u, searchUrl, searchPrefix) {
+  const k = urlKey(u);
+  const s = urlKey(searchUrl);
+  if (!k || !s || k.host !== s.host || u.startsWith(searchPrefix) || k.path === s.path) return null;
+  if (!/\d/.test(k.path) || /log-?in|sign-?in|captcha|account|cart/i.test(k.path)) return null;
+  return k;
+}
+// A note matches when its link is the same page; one path may hold the other (Amazon's
+// /Lian-Li-.../dp/B0D.../ref=sr_1_1 and /dp/B0D...), when the shorter is long enough to name an item.
+const samePage = (a, b) => a.host === b.host && (a.path === b.path || (Math.min(a.path.length, b.path.length) >= 6 && (a.path.includes(b.path) || b.path.includes(a.path))));
+function unnotedListings(opened, notes) {
+  const links = notes.flatMap((n) => Object.values(n && typeof n === 'object' ? n : {})).filter((v) => typeof v === 'string' && /^https?:/.test(v)).map(urlKey).filter(Boolean);
+  const missing = [];
+  for (const page of opened) {
+    if (links.some((l) => samePage(l, page.key))) continue;
+    const i = missing.findIndex((m) => samePage(m.key, page.key));
+    if (i >= 0) missing[i] = page; // the newest read of it
+    else missing.push(page);
+  }
+  return missing;
+}
+const MAX_MISSING_NOTES = 6;
+const MISSING_PAGE_CHARS = 2500;
+// By then old pages are one line in the agent's history ("[earlier page: ...]"), so each page's
+// text goes in again: a note comes from the page, never from memory.
+const missingNotesAsk = (missing) => `You read ${missing.length === 1 ? 'this listing' : 'these listings'} without saving a note. ${missing.length === 1 ? 'Its page' : 'Their pages'} again:\n\n${missing.map((m) => `--- ${m.url}\n${String(m.text).split('\n\nElements:')[0].slice(0, MISSING_PAGE_CHARS)}`).join('\n\n')}\n\nCall add_note for each one now, from its page above, with its link. If one doesn't fit or is over budget, note it anyway in one line: its title, price and why. Then reply with only the JSON line for this site.`;
+
 const baseName = (site) => site.replace(/\s*\(.*\)\s*$/, '').trim();
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const oneLine = (text) => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
@@ -83,6 +123,8 @@ You plan a product search; other steps do the browsing. Read the user's request,
 {"mode": "buy" or "trade", "item": "...", "mustHaves": ["..."], "budget": "<the total the user will pay, or none given>", "condition": "new, used or either", "query": "<the search words the user gave, exactly; if none, 3 to 5 words>", "shortQuery": "<the user's second-hand search words, exactly; if none, 2 or 3 words>", "skip": [{"site": "<name from the list>", "reason": "<why>"}]}
 
 - Copy every must-have from the request, each as its own item, with its numbers. Keep quantities and what the budget covers: for "I need 11 fans, $200 for all 11", one must-have is "11 fans in total (listings can be combined)" and the budget is "$200 for all 11".
+- Keep model numbers the user lists, every one, in the must-have that names them (for example "TL Wireless 140: 14TL1W1B, 14TL1W1W, ..."): site agents match listings by them.
+- Only what the user requires is a must-have. Something they say they don't need, or that is fine either way ("I don't need another controller, so single packs without one are fine"), is not a must-have: leave it out.
 - If the user gives search words, use them exactly as given: don't add words such as the category, "gaming" or the socket. Extra words hide listings on second-hand sites, where titles are short.
 - Only skip a site that obviously can't have the item (for example second-hand sites when the user wants new only).
 - "trade" is for a user who wants to trade or sell something they own. Then the search is for people: "query" and "shortQuery" are the words their posts use, short and loose (for example "7900 xtx" or "wtb 7900 xtx"), never several models at once; and skip every site that can't have local trade or wanted posts (stores, overseas sites, national sites without local pickup).
@@ -208,12 +250,19 @@ async function pool(items, limit, fn) {
   await Promise.all(lanes);
 }
 
+// Whether site agents think by default, by model. Replays of 40 site steps on 2026-12-05: with
+// thinking off, qwen3.6-35b-a3b wrote 126 to 166 tokens a step instead of about 300 and took half
+// the time, agreeing with the 27B's recorded steps as often (19 to 25 of 40, against 22 to 24 with
+// thinking; runs vary by about 6). The 27B writes about 160 tokens a step either way, so it keeps it.
+export const siteThinkingFor = (model) => !/a3b/i.test(String(model ?? ''));
+
 /**
  * Runs the staged search. makeExecutor({ site, notes }) returns a tool executor with its own
  * research window and a close(); notes saved through it land in `notes`.
+ * `siteThinking` is for the site agents' browsing steps (the plan and the check use `thinking`).
  * Returns { final, finishReason, plan, places, notes, asked }.
  */
-export async function runStagedResearch({ request, today, skillBody, sitesMd, preferences = '', reportFormat, chat, makeExecutor, onEvent = () => {}, signal, concurrency = 2, stepLimit = 14, thinking = true }) {
+export async function runStagedResearch({ request, today, skillBody, sitesMd, preferences = '', reportFormat, chat, makeExecutor, onEvent = () => {}, signal, concurrency = 2, stepLimit = 14, thinking = true, siteThinking = thinking }) {
   const sites = parseSites(sitesMd);
   const shopping = sites.filter((s) => s.kind !== 'check');
   const forward = (site) => (ev) => {
@@ -256,6 +305,17 @@ export async function runStagedResearch({ request, today, skillBody, sitesMd, pr
     const other = String((site.shortQuery ? plan.query : plan.shortQuery) ?? '').trim();
     const retryUrl = plan.mode !== 'trade' && other && other.toLowerCase() !== String(words ?? '').trim().toLowerCase() ? searchUrl(site.template, other) : '';
     const retryLine = retryUrl ? `If it finds nothing suitable, retry with the user's other search words: ${retryUrl}\n` : '';
+    const searchPrefix = site.template.slice(0, site.template.indexOf('QUERY'));
+    const opened = [];
+    const show = forward(site.site);
+    const track = (ev) => {
+      if (ev.type === 'tool' && ev.name !== 'add_note') {
+        const page = pageUrl(ev.result?.text);
+        const key = page && listingOf(page, url, searchPrefix);
+        if (key) opened.push({ url: page, key, text: ev.result.text });
+      }
+      show(ev);
+    };
     try {
       const messages = [{ role: 'system', content: sitePrompt({ site, plan, today }) }, { role: 'user', content: `Search address: ${url}\n${retryLine}Start now.` }];
       const limiter = limitSearches(executor, site, plan.mode === 'trade' ? 4 : MAX_SEARCHES);
@@ -264,18 +324,13 @@ export async function runStagedResearch({ request, today, skillBody, sitesMd, pr
         executor: { ...executor, schemas: executor.schemas.filter((s) => SITE_TOOLS.has(s.function.name)), execute: limiter.execute },
         stopWhen: limiter.usedUp,
         messages,
-        onEvent: forward(site.site),
+        onEvent: track,
         signal,
         maxSteps: stepLimit,
-        thinking,
+        thinking: siteThinking,
         maxContextTokens: STEP_CONTEXT_TOKENS,
         latestPageOnly: true,
       });
-      // Out of steps, or out of searches: what it saw still counts. One more turn, without tools, for its line.
-      if (run.finishReason === 'max_steps' || run.finishReason === 'stopped') {
-        messages.push({ role: 'user', content: `${run.finishReason === 'stopped' ? 'You have used the searches allowed on this site.' : 'You are out of steps.'} From what you have seen and noted so far, reply now with only the JSON line for this site.` });
-        run = await runAgent({ chat, executor: NO_TOOLS, messages, onEvent: forward(site.site), signal, maxSteps: 2, thinking, maxContextTokens: STEP_CONTEXT_TOKENS, latestPageOnly: true });
-      }
       const lineOf = (final) => {
         try {
           return extractJson(final);
@@ -283,17 +338,33 @@ export async function runStagedResearch({ request, today, skillBody, sitesMd, pr
           return null;
         }
       };
+      // The closing turns below copy what it already saw into notes and its line, so they run with
+      // thinking off: on 2026-12-05 the MoE's thinking looped for two minutes in one of them.
+      const closing = { onEvent: show, signal, maxSteps: 2, thinking: false, maxContextTokens: STEP_CONTEXT_TOKENS, latestPageOnly: true };
+      // Listings it read without a note: named back to it, with only add_note, before it closes.
+      const missing = unnotedListings(opened, siteNotes).slice(0, MAX_MISSING_NOTES);
+      if (missing.length) {
+        const before = run;
+        messages.push({ role: 'user', content: missingNotesAsk(missing) });
+        const notesOnly = { schemas: executor.schemas.filter((s) => s.function.name === 'add_note'), execute: (name, args) => (name === 'add_note' ? executor.execute(name, args) : { text: 'Only add_note is available now.' }) };
+        run = await runAgent({ ...closing, chat, executor: notesOnly, messages, maxSteps: missing.length + 2 });
+        if (!lineOf(run.final) && before.finishReason !== 'max_steps' && before.finishReason !== 'stopped') run = before; // keep the line it already gave
+      }
+      // Out of steps, or out of searches: what it saw still counts. One more turn, without tools, for its line.
+      if (run.finishReason === 'max_steps' || run.finishReason === 'stopped') {
+        messages.push({ role: 'user', content: `${run.finishReason === 'stopped' ? 'You have used the searches allowed on this site.' : 'You are out of steps.'} From what you have seen and noted so far, reply now with only the JSON line for this site.` });
+        run = await runAgent({ ...closing, chat, executor: NO_TOOLS, messages });
+      }
       let place = lineOf(run.final);
       // Closed with prose instead of its line: one more turn, without tools, for the line.
       if (!place && run.finishReason !== 'max_steps') {
         messages.push({ role: 'user', content: 'Reply now with only the JSON line for this site, from what you have seen and noted.' });
-        run = await runAgent({ chat, executor: NO_TOOLS, messages, onEvent: forward(site.site), signal, maxSteps: 2, thinking, maxContextTokens: STEP_CONTEXT_TOKENS, latestPageOnly: true });
+        run = await runAgent({ ...closing, chat, executor: NO_TOOLS, messages });
         place = lineOf(run.final);
       }
       // "Places checked" links to a search page, so the user sees the same results. Agents often
       // give the listing they opened last instead (2 of 3 sites on 2026-11-29): keep their address
       // only when it is a search on this site (it may hold their retried words).
-      const searchPrefix = site.template.slice(0, site.template.indexOf('QUERY'));
       const ownSearch = typeof place?.url === 'string' && place.url.startsWith(searchPrefix);
       places.set(site.site, place && typeof place === 'object'
         ? { count: null, note: '', ...place, site: site.site, url: ownSearch ? place.url : url }

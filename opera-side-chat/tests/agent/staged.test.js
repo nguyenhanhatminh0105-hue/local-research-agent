@@ -1,4 +1,4 @@
-import { runStagedResearch, parseSites, searchUrl, userSkips } from '../../extension/src/agent/staged.js';
+import { runStagedResearch, parseSites, searchUrl, userSkips, siteThinkingFor } from '../../extension/src/agent/staged.js';
 
 const SITES_MD = `# Sites to check
 
@@ -69,7 +69,7 @@ function fakeExecutors() {
     const ex = {
       site,
       closed: false,
-      schemas: [{ type: 'function', function: { name: 'open_page', parameters: { type: 'object' } } }],
+      schemas: ['open_page', 'add_note'].map((name) => ({ type: 'function', function: { name, parameters: { type: 'object' } } })),
       execute: async (name, args) => {
         if (name === 'add_note') notes.push(args.note);
         return { text: name === 'open_page' ? `URL: ${args.url}\nPAGE TEXT FOR ${site}` : 'ok' };
@@ -346,6 +346,16 @@ test('the planner is told to keep quantities and what the budget covers', async 
   expect(model.calls.find((c) => c.step === 'plan').request.messages[0].content).toMatch(/11 fans in total \(listings can be combined\)/);
 });
 
+// 2026-12-05 (MoE plan): the ten model codes became family names, and "I don't need another
+// controller" became the must-have "No controller needed".
+test('the planner keeps listed model numbers and leaves out what the user says they don\'t need', async () => {
+  const model = fakeModel();
+  await run(model, fakeExecutors());
+  const prompt = model.calls.find((c) => c.step === 'plan').request.messages[0].content;
+  expect(prompt).toMatch(/Keep model numbers the user lists, every one/);
+  expect(prompt).toMatch(/Something they say they don't need, or that is fine either way .* is not a must-have/);
+});
+
 test('"Skip Temu, reddit AliExpress and Poshmark" skips r/CanadianHardwareSwap too', () => {
   // The exact words of the 2026-12-04 request: the missing comma must not hide Reddit.
   const sites = [{ site: 'Temu' }, { site: 'Reddit r/CanadianHardwareSwap (trades)' }, { site: 'AliExpress' }, { site: 'Poshmark' }, { site: 'Newegg' }];
@@ -404,4 +414,52 @@ test('site agents note near-family listings from the results in one line, withou
   const model = fakeModel();
   await run(model, fakeExecutors());
   expect(model.calls.find((c) => c.name === 'Best Buy').request.messages[0].content).toMatch(/plainly fail a must-have.*don't open them; save one add_note/);
+});
+
+// 2026-12-05 (MoE): Amazon's agent opened the $48.55 TL Wireless 140, read it, went back and never
+// called add_note; it closed "nothing_suitable" and the report, built from notes, lost the fan.
+test('listings a site agent read without a note are named back to it before it closes', async () => {
+  const listing = 'https://www.newegg.ca/p/N82E16835';
+  const site = (name, request) => {
+    const msgs = request.messages;
+    const toolResults = msgs.filter((m) => m.role === 'tool').length;
+    const last = msgs.at(-1);
+    if (name !== 'Newegg') return defaultSite(name, request);
+    if (last.role === 'user' && /without saving a note/.test(last.content)) return call('n1', 'add_note', { note: { title: 'TL Wireless 140', price: 48.55, link: listing } });
+    if (toolResults === 0) return call('c1', 'open_page', { url: msgs[1].content.match(/https:\S+/)[0] });
+    if (toolResults === 1) return call('c2', 'open_page', { url: listing });
+    if (toolResults === 2) return call('c3', 'open_page', { url: msgs[1].content.match(/https:\S+/)[0] }); // back to the search
+    return say(JSON.stringify({ site: name, result: 'nothing_suitable', count: 0, note: 'over budget for 11' }));
+  };
+  const model = fakeModel({ site });
+  const out = await run(model, fakeExecutors());
+  const ask = model.calls.find((c) => c.name === 'Newegg' && /without saving a note/.test(c.request.messages.at(-1).content));
+  expect(ask.request.messages.at(-1).content).toContain(listing);
+  expect(ask.request.messages.at(-1).content).toContain('PAGE TEXT FOR Newegg'); // its page again: old pages are one line by now
+  expect(ask.request.messages.at(-1).content).not.toContain('pl?d='); // the search page isn't a listing
+  expect(ask.request.tools.map((t) => t.function.name)).toEqual(['add_note']);
+  expect(ask.request.thinking).toBe(false); // copying from the page: thinking off, like the other closing turns
+  expect(model.calls.find((c) => c.name === 'Newegg').request.thinking).toBe(true); // browsing keeps it
+  expect(out.notes.filter((n) => n.site === 'Newegg').map((n) => n.link)).toEqual([listing]);
+  expect(out.places.find((p) => p.site === 'Newegg')).toMatchObject({ result: 'nothing_suitable' });
+});
+
+test('no extra turn when every listing read has a note', async () => {
+  const model = fakeModel();
+  await run(model, fakeExecutors());
+  expect(model.calls.some((c) => /without saving a note/.test(String(c.request.messages.at(-1).content)))).toBe(false);
+});
+
+// Replays on 2026-12-05 (40 site steps each): thinking off halved the MoE's site time at the same
+// agreement; the 27B writes about 160 tokens a step either way, so it keeps its thinking.
+test('site agents can run with thinking off while the plan keeps it', async () => {
+  const model = fakeModel();
+  await run(model, fakeExecutors(), { thinking: true, siteThinking: false });
+  expect(model.calls.find((c) => c.step === 'plan').request.thinking).toBe(true);
+  expect(model.calls.filter((c) => c.step === 'site').every((c) => c.request.thinking === false)).toBe(true);
+});
+
+test('thinking for site agents is off by default only for the MoE', () => {
+  expect(siteThinkingFor('qwen/qwen3.5-27b')).toBe(true);
+  expect(siteThinkingFor('qwen/qwen3.6-35b-a3b')).toBe(false);
 });

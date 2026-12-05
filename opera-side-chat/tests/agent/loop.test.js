@@ -138,3 +138,54 @@ test('the system prompt states the date and lists skills', () => {
   expect(prompt).toContain('- product-research: Researches products');
   expect(prompt).toContain('use_skill');
 });
+
+// A model call that streams the same paragraph over and over, like qwen3.6-35b-a3b on eBay on
+// 2026-12-05 (8,000 tokens of "I will write the JSON... One detail:..."). It stops when aborted.
+const PARAGRAPH = 'I will write the JSON. The result is nothing_suitable. The count is 0. One detail: the user\'s search words are "lian li fan" and the retry used them, so this is correct. ';
+function loopingTurn(chunks, counter) {
+  return async function* (request) {
+    for (let i = 0; i < chunks; i++) {
+      if (request.signal?.aborted) throw new DOMException('Stopped', 'AbortError');
+      counter.sent++;
+      yield { type: 'reasoning', text: PARAGRAPH };
+    }
+    yield done('length');
+  };
+}
+
+test('a reply that repeats itself is stopped early and asked again with thinking off', async () => {
+  const counter = { sent: 0 };
+  const seen = [];
+  const turns = [loopingTurn(200, counter), async function* () { yield { type: 'content', text: '{"site":"eBay","result":"nothing_suitable"}' }; yield done(); }];
+  const chat = (request) => {
+    seen.push({ thinking: request.thinking });
+    return turns.shift()(request);
+  };
+  const messages = start();
+  const result = await runAgent({ chat, executor: fakeExecutor(), messages, thinking: true });
+  expect(counter.sent).toBeLessThan(40); // stopped after a few repeats, not 200
+  expect(seen).toEqual([{ thinking: true }, { thinking: false }]);
+  expect(result.final).toBe('{"site":"eBay","result":"nothing_suitable"}');
+  // the looping reply isn't kept as a message
+  expect(messages.slice(2)).toEqual([{ role: 'assistant', content: '{"site":"eBay","result":"nothing_suitable"}' }]);
+});
+
+test('a second loop in a row ends the run instead of going on', async () => {
+  const counter = { sent: 0 };
+  const turns = [loopingTurn(200, counter), loopingTurn(200, counter)];
+  const result = await runAgent({ chat: (r) => turns.shift()(r), executor: fakeExecutor(), messages: start() });
+  expect(result).toMatchObject({ final: '', finishReason: 'loop' });
+  expect(counter.sent).toBeLessThan(80);
+});
+
+test('the user stopping a run is still an AbortError, not a loop', async () => {
+  const controller = new AbortController();
+  const counter = { sent: 0 };
+  const chat = async function* (request) {
+    yield { type: 'reasoning', text: 'thinking about fans' };
+    controller.abort();
+    if (request.signal.aborted) throw new DOMException('Stopped', 'AbortError');
+  };
+  await expect(runAgent({ chat, executor: fakeExecutor(), messages: start(), signal: controller.signal })).rejects.toThrow('Stopped');
+  expect(counter.sent).toBe(0);
+});

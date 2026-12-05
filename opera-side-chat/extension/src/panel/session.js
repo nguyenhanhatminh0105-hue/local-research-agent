@@ -5,7 +5,7 @@
 import * as db from '../store/db.js';
 import { streamChat } from '../lm/client.js';
 import { runAgent } from '../agent/loop.js';
-import { runStagedResearch, SITE_PAGE_LIMITS } from '../agent/staged.js';
+import { runStagedResearch, SITE_PAGE_LIMITS, siteThinkingFor } from '../agent/staged.js';
 import { buildSystemPrompt } from '../agent/prompt.js';
 import { createToolExecutor } from '../agent/tools.js';
 import { createResearchWindow, assertPrivateAllowed } from '../browser/research-window.js';
@@ -135,6 +135,7 @@ export async function runTurn({ conversationId, signal, thinking = true, onEvent
         signal,
         concurrency: settings.researchConcurrency ?? 3, // 3 lanes (2026-12-04): the GPU was idle a quarter of the time with 2, waiting on page loads
         thinking,
+        siteThinking: thinking && (settings.siteThinking ?? siteThinkingFor(settings.model)),
       });
       conv.notes.push(...run.notes);
       stagedReport = { places: run.places, request: typeof lastUser?.content === 'string' ? lastUser.content : '' };
