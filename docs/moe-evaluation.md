@@ -44,6 +44,30 @@ An unattended script ([`moe-swap-test.sh`](../orchestrator/research/moe-swap-tes
 - **Memory:** the MoE only fits with a 32k context and one slot, so three site agents can't run in parallel. Requests queue instead, and the per-step speed makes up for it.
 - **What a replay can't show:** every replayed step continues the 27B's history, so it measures single decisions, not whether a whole MoE-driven search finds as much. That needs a live run.
 
+## Live run (2026-12-05)
+
+Then the real test: the same request in the browser panel, with the MoE doing every step (32k context, one slot, so the panel's three site lanes queued for it). It's compared below with the 27B's live run of the day before. Listings can change overnight, so small differences in what was found are expected. Large ones aren't.
+
+| | Qwen 3.5 27B (2026-12-04) | Qwen 3.6 35B-A3B (2026-12-05) |
+|---|---|---|
+| Plan to report | **21 min** | 24.6 min |
+| Model calls | 233 | 206 |
+| Tokens written | **39k** | 77k |
+| Median writing speed per call | 31 tok/s (3 streams at once) | 69 tok/s (1 stream) |
+| Report step | 127 s | **60 s** |
+| Listings noted by site agents | **29** | 8 |
+| Candidates in the report | **3** (Amazon, $54 to $68 per fan) | 0 |
+| Verdict | wait (correct: 11 fans can't be had for $200) | wait (correct) |
+| Replies that hit the 8k-token limit | **0** | 1 (eBay: thinking looped, no result) |
+
+What happened:
+
+- **Slower overall, not faster.** Each call was faster, but the MoE wrote twice as many tokens (mostly thinking), and its single slot meant site agents waited for each other. Its live writing speed was also less than half the offline 153 tok/s. The likeliest cause is the browser and a video sharing the GPU's last gigabyte with a model that needs 23.2 of 24 GB (not verified).
+- **Less thorough.** Its site agents saved 8 notes against the 27B's 29, and the report had no candidates at all. The Amazon listings the 27B ranked ($54 to $68 per fan) never appeared. It did note three Best Buy listings, including a TL LCD Wireless 140 at $43.68, which the 27B's run didn't report.
+- **One thinking loop.** Writing eBay's closing line, it repeated the same paragraph until the 8,000-token limit and never answered. That cost two minutes and the site's result. The 27B didn't do this at its default settings.
+
+**Decision:** the dense 27B stays as the agent's model. The MoE's speed only shows up in isolated replays: in the real pipeline its memory needs remove the parallelism, and its shorter browsing finds less. Things to try before testing it again: thinking off for site agents' closing lines, a lower token cap on those lines, and a loop stop in the streaming client.
+
 ## Reproducing
 
 ```

@@ -60,7 +60,7 @@ Most of the model's time goes to writing, so a mixture-of-experts model, which r
 | Ended a site early | **0** | 4 |
 | Fits in 24 GB VRAM | 64k context, 4 slots | 32k context, 1 slot |
 
-The MoE is three times faster but closes sites sooner, which could miss listings. Full method and results: [`docs/moe-evaluation.md`](docs/moe-evaluation.md).
+In replay the MoE was three times faster but closed sites sooner. The live test settled it. Running the whole search in the browser, the MoE took 24.6 minutes against the 27B's 21: with only one slot in memory its site agents queued, and it wrote twice as many tokens. It also noted 8 listings against 29 and hit one thinking loop. The dense model stays. Full method and both runs: [`docs/moe-evaluation.md`](docs/moe-evaluation.md).
 
 ## Repo layout
 

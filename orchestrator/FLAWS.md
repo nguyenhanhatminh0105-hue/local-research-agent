@@ -158,6 +158,17 @@ Reddit-only follow-up (19:20–19:25, 27 model calls, `prompt-reddit.txt`, first
 
 Lesson: run `node monitor.mjs` (capture on) for every live search, so a review can check the request, the words and the pages from the log instead of guessing from the report.
 
+### Added 2026-12-05 (MoE live trial: the same fan request on qwen3.6-35b-a3b)
+
+Full comparison in `docs/moe-evaluation.md`. The first attempt stopped right after its plan: the side panel was closed, and all the work ran in the panel page. Searches now run in the extension's service worker (`src/background/turns.js`), and the second attempt ran to the end (24.6 minutes, verdict "wait", correct).
+
+| # | Flaw | What happened | Fix now in place |
+|---|---|---|---|
+| 75 | **Thinking loops to the token limit** (MoE) | eBay's closing step repeated one paragraph ("I will write the JSON... One detail: the user's search words...") until 8,000 tokens, never closed its thinking, and returned no JSON line: 117 s lost along with the site's result. | Not fixed (the 27B stays in use). Before another MoE trial: a loop stop in the streaming client, and thinking off or a low token cap for closing lines |
+| 76 | **Notes far fewer listings** (MoE) | Site agents saved 8 notes, against the 27B's 29 on the same request the day before. The report had no candidates; the Amazon TL Wireless 140 listings ($54 to $68) were never noted. | Not fixed. Same cause as the replay's early site endings |
+| 77 | **Turns "I don't need" into a must-have** (MoE plan) | "I don't need another controller, so single packs without one are fine" became the must-have "No controller needed". No listing was rejected for it this time. | Watch |
+| 78 | **Summarizes exact model codes into family names** (MoE plan) | The ten codes in the request (14TL1W1B, ...) became "TL Wireless 140, SL-INF Wireless 140, or LCD versions". | Watch: agents matched by name and rejected the wired SL-INF correctly |
+
 ## Harness faults (mine, not the model's)
 
 Found and fixed on 2026-11-20. Each would have been blamed on the model.
