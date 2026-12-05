@@ -125,6 +125,28 @@ export function normalizeReport(raw) {
   };
 }
 
+// Puts back the unit the request used for a number: on 2026-12-04 a request for 140mm fans came
+// back as "140 inch". Only numbers the request gives in one unit (and not the other) are changed,
+// and "in" alone is a word, not a unit.
+const UNITS = [
+  { pattern: '\\s?-?\\s?(?:mm|millimet(?:er|re)s?)\\b', write: (n) => `${n}mm` },
+  { pattern: '\\s?-?\\s?(?:inch(?:es)?\\b|in\\.|″|")', write: (n) => `${n} inch` },
+];
+const numbersWith = (text, unit) => new Set([...String(text ?? '').matchAll(new RegExp(`(?<![\\d.])(\\d+(?:\\.\\d+)?)${unit.pattern}`, 'gi'))].map((m) => m[1]));
+
+export function fixUnits(text, request) {
+  let out = String(text ?? '');
+  for (const right of UNITS) {
+    for (const wrong of UNITS.filter((u) => u !== right)) {
+      const given = numbersWith(request, wrong);
+      for (const n of numbersWith(request, right)) {
+        if (!given.has(n)) out = out.replace(new RegExp(`(?<![\\d.])${n.replace('.', '\\.')}${wrong.pattern}`, 'gi'), right.write(n));
+      }
+    }
+  }
+  return out;
+}
+
 const TRACKING =/^(utm_.*|ref|ref_|fbclid|tag|_trkparms)$/i;
 
 export function normalizeUrl(url) {
@@ -196,7 +218,9 @@ export function groundReport(report, ledger) {
   const rejected = report.rejected.filter(visited);
   const unverified = [...report.items.filter((e) => !ownPage(e)), ...report.rejected.filter((e) => !visited(e))];
   // Each place checked links to the search that was really run there.
-  const places = (report.places || []).map((p) => ({ ...p, url: p.url && ledger.has(p.url) ? p.url : searchLinkFor(p.site, ledger) }));
+  // A skipped place gets no fallback link: on 2026-12-04 Best Buy was skipped, but the check step
+  // had opened a Best Buy search, so "Best Buy: skipped" linked to it.
+  const places = (report.places || []).map((p) => ({ ...p, url: p.url && ledger.has(p.url) ? p.url : p.result === 'skipped' ? '' : searchLinkFor(p.site, ledger) }));
   const picked = report.items[(report.verdict?.item ?? 0) - 1];
   const at = picked ? items.indexOf(picked) : -1;
   return {

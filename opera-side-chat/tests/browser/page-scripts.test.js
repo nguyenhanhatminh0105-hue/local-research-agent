@@ -48,6 +48,42 @@ test('numbers interactive elements with labels and kinds', () => {
   expect(document.querySelector(`[data-lsc-n="${byLabel['Add to Cart'].n}"]`).getAttribute('aria-label')).toBe('Add to Cart');
 });
 
+// Numbers stay put across reads of the same page, so a re-read can send only what changed.
+test('re-reading a page keeps element numbers and numbers new elements after the highest', () => {
+  productPage();
+  const first = extractPageInPage({}).elements;
+  const button = document.createElement('button');
+  button.textContent = 'Show specs';
+  document.querySelector('main').append(button);
+  const second = extractPageInPage({}).elements;
+  const numberOf = (els, label) => els.find((e) => e.label === label)?.n;
+  for (const e of first) expect(numberOf(second, e.label)).toBe(e.n);
+  expect(numberOf(second, 'Show specs')).toBe(first.length + 1);
+  expect(second.map((e) => e.n)).toEqual(second.map((e) => e.n).sort((a, b) => a - b));
+});
+
+test("a removed element's number is never reused", () => {
+  productPage();
+  const first = extractPageInPage({}).elements;
+  const removedN = first.find((e) => e.label === 'See all reviews').n;
+  document.querySelector('a[href="/reviews"]').remove();
+  const link = document.createElement('a');
+  link.href = '/x';
+  link.textContent = 'New link';
+  document.querySelector('main').append(link);
+  const second = extractPageInPage({}).elements;
+  expect(second.find((e) => e.label === 'New link').n).toBeGreaterThan(Math.max(...first.map((e) => e.n)));
+  expect(second.some((e) => e.n === removedN)).toBe(false);
+});
+
+test('page limits shrink text, elements and labels', () => {
+  document.body.innerHTML = `<main>${filler}<a href="/long">${'Long label '.repeat(20)}</a>${Array.from({ length: 100 }, (_, i) => `<button>Button ${i}</button>`).join('')}</main>`;
+  const page = extractPageInPage({ maxTokens: 2000, maxElements: 60, maxLabel: 60 });
+  expect(page.text.length).toBeLessThanOrEqual(8000);
+  expect(page.elements.length).toBeLessThanOrEqual(60);
+  expect(page.elements.every((e) => e.label.length <= 60)).toBe(true);
+});
+
 test('a huge page is capped at 150 elements and stays fast', () => {
   document.body.innerHTML = '<main>' + Array.from({ length: 5000 }, (_, i) => `<button>Button ${i}</button>`).join('') + '</main>';
   const t0 = performance.now();

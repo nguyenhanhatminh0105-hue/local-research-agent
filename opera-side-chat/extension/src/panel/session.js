@@ -5,9 +5,11 @@
 import * as db from '../store/db.js';
 import { streamChat } from '../lm/client.js';
 import { runAgent } from '../agent/loop.js';
+import { runStagedResearch, SITE_PAGE_LIMITS } from '../agent/staged.js';
 import { buildSystemPrompt } from '../agent/prompt.js';
 import { createToolExecutor } from '../agent/tools.js';
-import { createResearchWindow } from '../browser/research-window.js';
+import { createResearchWindow, assertPrivateAllowed } from '../browser/research-window.js';
+import { needsSignIn } from '../guard/rules.js';
 import { createSkillRegistry } from '../skills/registry.js';
 import { Pacer } from '../guard/pacer.js';
 import { VisitLedger, REPORT_FORMAT_INSTRUCTION } from '../report/schema.js';
@@ -26,7 +28,8 @@ export const skills = createSkillRegistry({
 });
 
 // One research window and one pacer for the whole panel: a single research tab at a time.
-const researchWindow = createResearchWindow(chrome);
+// Research is private (signed out) except on sites that need the user's sign-in.
+const researchWindow = createResearchWindow(chrome, { needsSignIn });
 const pacer = new Pacer();
 
 // The Markdown report layout is replaced by the JSON format instruction, so it is not sent.
@@ -69,27 +72,35 @@ export async function runTurn({ conversationId, signal, thinking = true, onEvent
   const ledger = new VisitLedger();
   conv.visited.forEach((url) => ledger.add(url));
   const approvedDomains = [...approved];
-  const executor = createToolExecutor({
-    chromeApi: chrome,
-    researchWindow,
-    pacer,
-    ledger,
-    skills,
-    skillSuffix,
-    notes: conv.notes,
-    extraDomains: () => approvedDomains,
-    approveDomain: async (domain, reason) => {
-      if (!(await approveDomain(domain, reason))) return false;
-      approvedDomains.push(domain);
-      await db.setKv('approvedDomains', [...new Set([...(await db.getKv('approvedDomains', [])), domain])]);
-      return true;
-    },
-  });
+  const executorFor = ({ window, notes, pageLimits }) =>
+    createToolExecutor({
+      chromeApi: chrome,
+      researchWindow: window,
+      pacer,
+      ledger,
+      skills,
+      skillSuffix,
+      notes,
+      pageLimits,
+      extraDomains: () => approvedDomains,
+      approveDomain: async (domain, reason) => {
+        if (!(await approveDomain(domain, reason))) return false;
+        approvedDomains.push(domain);
+        await db.setKv('approvedDomains', [...new Set([...(await db.getKv('approvedDomains', [])), domain])]);
+        return true;
+      },
+    });
+  const executor = executorFor({ window: researchWindow, notes: conv.notes });
 
   const messages = [{ role: 'system', content: system }, ...toApiMessages(stored)];
   if (extraUserText) messages.push({ role: 'user', content: extraUserText });
 
   const chat = (request) => streamChat({ baseUrl: settings.baseUrl, model: settings.model, maxTokens: 8000, ...request });
+
+  // A new research request runs in small steps (see agent/staged.js): a plan, one short agent per
+  // site (a few at a time, each in its own research window), a price check, then the report.
+  // Follow-ups and watch re-checks keep the single conversation.
+  const staged = settings.stagedResearch !== false && loadSkills.includes(RESEARCH_SKILL) && !extraUserText;
   const out = { final: '', reasoning: '', steps: [], result: { kind: 'text' }, error: null, finishReason: null };
   const collect = (ev) => {
     if (ev.type === 'content') out.final += ev.text;
@@ -101,16 +112,47 @@ export async function runTurn({ conversationId, signal, thinking = true, onEvent
     onEvent(ev);
   };
 
+  let stagedReport = {}; // a staged search's own places and request, for reading its report
   try {
-    const run = await runAgent({ chat, executor, messages, onEvent: collect, signal, thinking });
-    out.final = run.final;
-    out.finishReason = run.finishReason;
+    if (staged) {
+      // Check before any site agent starts, so a site that needs no private window
+      // (Marketplace) doesn't carry on alone after the others have failed.
+      await assertPrivateAllowed(chrome);
+      const lastUser = stored.filter((m) => m.role === 'user').at(-1);
+      const run = await runStagedResearch({
+        request: typeof lastUser?.content === 'string' ? lastUser.content : '',
+        today: today(),
+        skillBody: (await skills.getSkill(RESEARCH_SKILL)).body,
+        sitesMd: await skills.readSkillFile(RESEARCH_SKILL, 'references/sites.md'),
+        preferences: await skills.readSkillFile(RESEARCH_SKILL, 'preferences.md').catch(() => ''),
+        reportFormat: REPORT_FORMAT_INSTRUCTION,
+        chat,
+        makeExecutor: ({ notes }) => {
+          const window = createResearchWindow(chrome, { needsSignIn });
+          return { ...executorFor({ window, notes, pageLimits: SITE_PAGE_LIMITS }), close: () => window.close() };
+        },
+        onEvent: collect,
+        signal,
+        concurrency: settings.researchConcurrency ?? 3, // 3 lanes (2026-12-04): the GPU was idle a quarter of the time with 2, waiting on page loads
+        thinking,
+      });
+      conv.notes.push(...run.notes);
+      stagedReport = { places: run.places, request: typeof lastUser?.content === 'string' ? lastUser.content : '' };
+      out.final = run.final;
+      out.finishReason = run.finishReason;
+    } else {
+      const run = await runAgent({ chat, executor, messages, onEvent: collect, signal, thinking });
+      out.final = run.final;
+      out.finishReason = run.finishReason;
+    }
   } catch (e) {
     out.error = e;
   }
+  // Closing the private window ends its session, so the next search starts with no cookies.
+  await researchWindow.close();
 
   const researching = loaded.has(RESEARCH_SKILL) || executor.loadedSkills.has(RESEARCH_SKILL);
-  if (!out.error && researching) out.result = readReport(out.final, ledger);
+  if (!out.error && researching) out.result = readReport(out.final, ledger, stagedReport);
   await saveConvData(conversationId, { skills: [...new Set([...loaded, ...executor.loadedSkills])], visited: [...ledger.urls], notes: conv.notes });
   return out;
 }

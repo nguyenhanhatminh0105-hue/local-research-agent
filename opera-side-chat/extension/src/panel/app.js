@@ -7,6 +7,7 @@ import { ensureAllSites } from '../browser/capture.js';
 import { createComposer } from './composer.js';
 import { renderMarkdown, renderReport, reportToMarkdown, renderToolEvent } from './render.js';
 import { runTurn, skills, RESEARCH_SKILL } from './session.js';
+import { splitResearchRequests } from './turn-helpers.js';
 import { initWatch } from './watch.js';
 
 const LM_DOWN = "LM Studio isn't running. Open LM Studio, then press Retry.";
@@ -196,8 +197,7 @@ function askApproval(domain, reason) {
   });
 }
 
-async function respond({ loadSkills = [] } = {}) {
-  const conversation = current;
+async function respond({ loadSkills = [], conversation = current } = {}) {
   controller = new AbortController();
   composer.setBusy(true);
   const view = assistantView();
@@ -250,6 +250,7 @@ async function respond({ loadSkills = [] } = {}) {
   composer.setBusy(false);
   if (current?.id === conversation.id) view.finish(saved);
   else await db.setUnread(conversation.id, true).then(refreshUnread);
+  return saved;
 }
 
 // Retry: hide the failed attempt from the model and the list, then ask again.
@@ -266,15 +267,24 @@ async function send({ text, attachments, loadSkills }) {
   watchRunner?.interrupt();
   // Research screenshots need the all-sites permission; this keypress or click is the moment to ask.
   if (loadSkills.includes(RESEARCH_SKILL)) await ensureAllSites(chrome).catch(() => {});
-  const message = await db.addMessage(current.id, { role: 'user', content: text, attachments });
-  append(userEl(message));
-  list.scrollTop = list.scrollHeight;
-  if (current.title === 'New chat' && text) {
-    current.title = text.replace(/\s+/g, ' ').slice(0, 48);
-    await db.renameConversation(current.id, current.title);
-    $('title').value = current.title;
+  const conversation = current;
+  if (conversation.title === 'New chat' && text) {
+    conversation.title = text.replace(/\s+/g, ' ').slice(0, 48);
+    await db.renameConversation(conversation.id, conversation.title);
+    $('title').value = conversation.title;
   }
-  await respond({ loadSkills });
+  // Several "@product-research" requests in one message run one after the other, each with its own
+  // report, so the user can queue products and walk away. Stop (or LM Studio going down) ends the queue.
+  const parts = loadSkills.includes(RESEARCH_SKILL) ? splitResearchRequests(text, RESEARCH_SKILL) : [text];
+  for (const [i, part] of parts.entries()) {
+    const message = await db.addMessage(conversation.id, { role: 'user', content: part, attachments: i === 0 ? attachments : [] });
+    if (current?.id === conversation.id) {
+      append(userEl(message));
+      list.scrollTop = list.scrollHeight;
+    }
+    const saved = await respond({ loadSkills, conversation });
+    if (saved.meta?.error === 'stopped' || saved.meta?.error === 'lm-down') break;
+  }
 }
 
 const composer = createComposer({

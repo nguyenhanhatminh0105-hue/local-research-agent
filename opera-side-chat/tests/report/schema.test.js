@@ -1,4 +1,4 @@
-import { extractJson, validateReport, normalizeReport, normalizeUrl, isSearchPage, VisitLedger, groundReport, REPORT_FORMAT_INSTRUCTION } from '../../extension/src/report/schema.js';
+import { extractJson, validateReport, normalizeReport, normalizeUrl, isSearchPage, VisitLedger, groundReport, REPORT_FORMAT_INSTRUCTION, fixUnits } from '../../extension/src/report/schema.js';
 import { item, report } from './fixtures.js';
 
 describe('extractJson', () => {
@@ -168,4 +168,24 @@ describe('search links for places checked', () => {
   test('the format example shows a search link for each place', () => {
     expect(extractJson(REPORT_FORMAT_INSTRUCTION).places[0].url).toMatch(/^https:/);
   });
+});
+
+test('fixUnits puts back the unit the request used for a number', () => {
+  const request = 'Lian Li 140mm wireless fans for a 27 inch case window';
+  expect(fixUnits('140 inch', request)).toBe('140mm');
+  expect(fixUnits('140-inch fans, 140 in. wide, 140" fans', request)).toBe('140mm fans, 140mm wide, 140mm fans');
+  expect(fixUnits('27mm window', request)).toBe('27 inch window');
+  expect(fixUnits('140 in total', request)).toBe('140 in total'); // "in" alone is a word, not a unit
+  expect(fixUnits('120 inch', request)).toBe('120 inch'); // a number the request doesn't give is left alone
+  expect(fixUnits('140 inch', 'a 140 inch screen and 140mm fans')).toBe('140 inch'); // both units in the request: ambiguous
+});
+
+test('a skipped place gets no search link, even if another step opened that site', () => {
+  // 2026-12-04: Best Buy was skipped, but the check step had opened a Best Buy search, so the
+  // fallback linked "Best Buy: skipped" to it.
+  const ledger = new VisitLedger();
+  ledger.add('https://www.bestbuy.ca/en-ca/search?search=lian+li+140');
+  ledger.add('https://www.newegg.ca/p/pl?d=lian+li+140');
+  const { report: grounded } = groundReport(report({ places: [{ site: 'Best Buy', result: 'skipped', count: null, note: 'the user said to skip it', url: '' }, { site: 'Newegg', result: 'nothing_suitable', count: 0, note: '', url: '' }] }), ledger);
+  expect(grounded.places.map((p) => [p.site, p.url])).toEqual([['Best Buy', ''], ['Newegg', 'https://www.newegg.ca/p/pl?d=lian+li+140']]);
 });

@@ -2,7 +2,7 @@
 // Each one must be self-contained: no imports and no outer variables, because only the
 // function's own source is sent to the page.
 
-export function extractPageInPage({ maxTokens = 4000, maxElements = 150 } = {}) {
+export function extractPageInPage({ maxTokens = 4000, maxElements = 150, maxLabel = 80 } = {}) {
   const budget = maxTokens * 4;
   const MAX_BLOCK = 2000;
   const SKIP = new Set(['NAV', 'HEADER', 'FOOTER', 'ASIDE', 'SCRIPT', 'STYLE', 'NOSCRIPT', 'SVG', 'TEMPLATE', 'IFRAME', 'SELECT', 'OPTION', 'DATALIST']);
@@ -62,7 +62,12 @@ export function extractPageInPage({ maxTokens = 4000, maxElements = 150 } = {}) 
   const text = kept.sort((a, b) => a.order - b.order).map((b) => b.text).join('\n');
 
   // Interactive elements, numbered so the model can say "click 14".
-  for (const old of document.querySelectorAll('[data-lsc-n]')) old.removeAttribute('data-lsc-n');
+  // Numbers stay with their element for the life of the page, and new elements get the next
+  // unused number, so a re-read can send only what's new and an old number never points at a
+  // different element. The last number used is kept on <html> while numbered elements remain.
+  const numbered = document.querySelectorAll('[data-lsc-n]');
+  let next = numbered.length ? Number(document.documentElement.getAttribute('data-lsc-last')) || 0 : 0;
+  for (const el of numbered) next = Math.max(next, Number(el.getAttribute('data-lsc-n')) || 0);
   const elements = [];
   const candidates = document.querySelectorAll('a[href], button, input:not([type=hidden]), select, textarea, [role=button], [role=link], [role=searchbox]');
   // Main-content elements (listings) come first; menus and footers only fill what room is left.
@@ -79,7 +84,7 @@ export function extractPageInPage({ maxTokens = 4000, maxElements = 150 } = {}) 
     }
     if (typeof el.checkVisibility === 'function' && !el.checkVisibility()) continue;
     const label = (el.getAttribute('aria-label') || el.innerText || el.textContent || el.getAttribute('placeholder') || el.value || el.getAttribute('title') || '')
-      .replace(/\s+/g, ' ').trim().slice(0, 80);
+      .replace(/\s+/g, ' ').trim().slice(0, maxLabel);
     const tag = el.tagName.toLowerCase();
     if (!label && tag === 'a') continue;
     const role = el.getAttribute('role');
@@ -87,10 +92,16 @@ export function extractPageInPage({ maxTokens = 4000, maxElements = 150 } = {}) 
       : tag === 'select' ? 'select'
         : tag === 'input' && !['button', 'submit', 'image', 'reset'].includes(el.type) || tag === 'textarea' || role === 'searchbox' ? 'input'
           : 'button';
-    const n = elements.length + 1;
-    el.setAttribute('data-lsc-n', String(n));
+    let n = Number(el.getAttribute('data-lsc-n'));
+    if (!n) {
+      n = ++next;
+      el.setAttribute('data-lsc-n', String(n));
+    }
     elements.push({ n, label, kind });
   }
+
+  document.documentElement.setAttribute('data-lsc-last', String(next));
+  elements.sort((a, b) => a.n - b.n);
 
   return { url: location.href, title: document.title, text, elements, truncated };
 }

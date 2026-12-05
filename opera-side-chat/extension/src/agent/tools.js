@@ -1,5 +1,6 @@
 // The tools the model can call. Every browser action passes the guard rules first, and
-// nothing here throws: refusals and failures come back as text the model can read.
+// refusals and failures come back as text the model can read. The one exception is a fatal
+// error (no private research window), which stops the turn.
 
 import { isAllowedUrl, clickVerdict, typeVerdict, detectWall } from '../guard/rules.js';
 import { extractPageInPage, describeElementInPage, actOnElementInPage } from '../browser/page-scripts.js';
@@ -21,7 +22,7 @@ const num = (description) => ({ type: 'number', description });
 export const TOOL_SCHEMAS = [
   fn('use_skill', 'Load a skill\'s full instructions. Call this before following a skill.', { name: str('Skill name') }),
   fn('read_skill_file', 'Read a supporting file of a skill, such as references/sites.md or preferences.md.', { name: str('Skill name'), path: str('File path inside the skill') }),
-  fn('open_page', 'Open an address in the research window and return the page text and its numbered elements. Only approved shopping and review sites work.', { url: str('Full https address') }),
+  fn('open_page', 'Open an address in the research window and return the page text and its numbered elements. Only approved shopping, review and job-board sites work.', { url: str('Full https address') }),
   fn('read_page', 'Read the research window\'s current page again: its text and numbered elements.'),
   fn('click', 'Click a numbered element from the last page read. Buying, cart, bidding and messaging buttons are refused.', { n: num('Element number') }),
   fn('type', 'Type text into a numbered search box. Other fields are refused.', { n: num('Element number'), text: str('Text to type') }),
@@ -49,38 +50,73 @@ function formatPage(page) {
   return `URL: ${page.url}\nTitle: ${page.title}\n\n${page.text}\n\nElements:\n${elements || '(none)'}${page.truncated ? '\n\n(Page shortened. Scroll and read_page for more.)' : ''}`;
 }
 
-export function createToolExecutor({ chromeApi, researchWindow, pacer, ledger, skills, skillSuffix = () => '', extraDomains = () => [], approveDomain, notes = [], sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+// A re-read of the page read last sends only what changed: element numbers stay the same
+// across reads of one page (see extractPageInPage), so the earlier copy still applies.
+function formatChanges(url, lines, elements) {
+  if (!lines.length && !elements.length) return `Nothing new on this page (${url}) since the last read.`;
+  const listed = elements.map((e) => `[${e.n}] ${e.kind} "${e.label}"`).join('\n');
+  return `New on this page (${url}; earlier content and element numbers still apply):\n${lines.join('\n')}${listed ? `\n\nNew elements:\n${listed}` : ''}`;
+}
+
+export function createToolExecutor({ chromeApi, researchWindow, pacer, ledger, skills, skillSuffix = () => '', extraDomains = () => [], approveDomain, notes = [], pageLimits = {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), scriptTimeoutMs = 20000 }) {
   const approvedNow = new Set();
   const loadedSkills = new Set();
   const allowed = (url) => isAllowedUrl(url, [...extraDomains(), ...approvedNow]);
+  let lastRead = null; // { url, lines, ns } of the page read last, for change-only replies
 
+  // A page whose renderer stops answering never settles executeScript. On 2026-11-29 a Best Buy
+  // page held its site agent for 5 minutes, and the staged run waits for every agent, so the report
+  // would never have come. Give up, close the hung window (the next tool opens a fresh one), go on.
   async function inTab(func, args = []) {
     const { tabId } = await researchWindow.ensure();
-    const [injection] = await chromeApi.scripting.executeScript({ target: { tabId }, func, args });
-    return injection?.result;
+    const HUNG = Symbol('hung');
+    let timer;
+    const hung = new Promise((resolve) => { timer = setTimeout(() => resolve(HUNG), scriptTimeoutMs); });
+    try {
+      const outcome = await Promise.race([chromeApi.scripting.executeScript({ target: { tabId }, func, args }), hung]);
+      if (outcome === HUNG) {
+        await researchWindow.close();
+        lastRead = null;
+        throw new Error('the page stopped responding, so its window was closed. Open the search address again, or move on.');
+      }
+      return outcome?.[0]?.result;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   // Reads the current page, records the visit, and reports walls instead of page text.
-  async function readCurrent() {
-    let page = await inTab(extractPageInPage, [{}]);
+  // A re-read of the same page (scroll, read_page, a click that stays put) sends only what
+  // changed; open_page and go_back (full) always send the whole page.
+  async function readCurrent({ full = false } = {}) {
+    let page = await inTab(extractPageInPage, [pageLimits]);
     // A thin page is probably still loading: read again until it fills in or stops changing.
     const sizes = [page?.text.length];
     for (let i = 0; i < READY_RETRIES && page && page.text.length < READY_MIN_CHARS && !detectWall(page); i++) {
       const settled = sizes.length >= 3 && page.text.length >= 300 && sizes.slice(-3).every((n) => n === page.text.length);
       if (settled) break;
       await sleep(READY_WAIT_MS);
-      page = (await inTab(extractPageInPage, [{}])) || page;
+      page = (await inTab(extractPageInPage, [pageLimits])) || page;
       sizes.push(page.text.length);
     }
     if (!page) return 'ERROR: this page cannot be read';
     const wall = detectWall(page);
     if (wall) return `BLOCKED: ${wall} on ${hostOf(page.url)}. Stop using this site for this search, tell the user, and carry on with the others.`;
     ledger.add(page.url);
+    const lines = page.text.split('\n');
+    if (!full && lastRead?.url === page.url) {
+      const newLines = lines.filter((l) => l.trim() && !lastRead.lines.has(l));
+      const newElements = page.elements.filter((e) => !lastRead.ns.has(e.n));
+      newLines.forEach((l) => lastRead.lines.add(l));
+      newElements.forEach((e) => lastRead.ns.add(e.n));
+      return formatChanges(page.url, newLines, newElements);
+    }
+    lastRead = { url: page.url, lines: new Set(lines), ns: new Set(page.elements.map((e) => e.n)) };
     return formatPage(page);
   }
 
   // After a click or search, make sure the tab is still on an approved site.
-  async function afterAction() {
+  async function afterAction({ full = false } = {}) {
     await sleep(SETTLE_AFTER_ACTION_MS);
     const url = await researchWindow.settle();
     if (url && url !== 'about:blank' && !allowed(url)) {
@@ -88,7 +124,7 @@ export function createToolExecutor({ chromeApi, researchWindow, pacer, ledger, s
       await chromeApi.tabs.goBack(tabId).catch(() => researchWindow.navigate('about:blank'));
       return `REFUSED: that led to ${hostOf(url)}, which is not an approved site. Went back.`;
     }
-    return readCurrent();
+    return readCurrent({ full });
   }
 
   async function describe(n) {
@@ -121,7 +157,7 @@ export function createToolExecutor({ chromeApi, researchWindow, pacer, ledger, s
         await researchWindow.navigate('about:blank');
         return `REFUSED: that address redirected to ${hostOf(finalUrl)}, which is not an approved site.`;
       }
-      const text = await readCurrent();
+      const text = await readCurrent({ full: true });
       // The requested address counts as visited too: it is the one the model will cite.
       if (!text.startsWith('BLOCKED:') && !text.startsWith('ERROR:')) ledger.add(url);
       return text;
@@ -160,7 +196,7 @@ export function createToolExecutor({ chromeApi, researchWindow, pacer, ledger, s
     async go_back() {
       const { tabId } = await researchWindow.ensure();
       await chromeApi.tabs.goBack(tabId);
-      return afterAction();
+      return afterAction({ full: true });
     },
 
     async screenshot() {
@@ -207,6 +243,7 @@ export function createToolExecutor({ chromeApi, researchWindow, pacer, ledger, s
       const result = await tools[name](args ?? {});
       return typeof result === 'string' ? { text: result } : result;
     } catch (e) {
+      if (e?.fatal) throw e; // such as no private window: the turn stops and the user sees why
       return { text: `ERROR: ${e?.message || e}` };
     }
   }

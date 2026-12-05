@@ -1,4 +1,4 @@
-import { toApiMessages, readReport } from '../../extension/src/panel/turn-helpers.js';
+import { toApiMessages, readReport, splitResearchRequests } from '../../extension/src/panel/turn-helpers.js';
 import { VisitLedger } from '../../extension/src/report/schema.js';
 import { item, report } from '../report/fixtures.js';
 
@@ -85,4 +85,30 @@ test('a complete report after introductory prose is still read', () => {
   const r = report();
   const got = readReport('Summary of findings: two good options.\n\n' + JSON.stringify(r), ledgerWith(r.items[0].url));
   expect(got.kind).toBe('report');
+});
+
+test('several research requests in one message become separate requests, in order', () => {
+  const text = '@product-research A gaming CPU, budget $500.\n@product-research HAVN HS 420 VGPU case, budget $388.49.';
+  expect(splitResearchRequests(text, 'product-research')).toEqual(['@product-research A gaming CPU, budget $500.', '@product-research HAVN HS 420 VGPU case, budget $388.49.']);
+});
+
+test('a message with one research request, or none, stays whole', () => {
+  expect(splitResearchRequests('@product-research 27 inch monitor under $350', 'product-research')).toEqual(['@product-research 27 inch monitor under $350']);
+  expect(splitResearchRequests('what does @product-research do?', 'product-research')).toEqual(['what does @product-research do?']);
+  expect(splitResearchRequests('hello', 'product-research')).toEqual(['hello']);
+});
+
+test('a second mention inside a sentence still starts a new request; email-like text does not', () => {
+  expect(splitResearchRequests('@product-research ssd 1tb then @product-research 27 monitor', 'product-research')).toEqual(['@product-research ssd 1tb then', '@product-research 27 monitor']);
+  expect(splitResearchRequests('@product-research mail me@product-research.ca a list', 'product-research')).toEqual(['@product-research mail me@product-research.ca a list']);
+});
+
+test('a staged search shows its own record of places and fixes units the report changed', () => {
+  // 2026-12-04: the model's places list gave skipped stores links and reasons of its own, and its
+  // requirements said "140 inch" for a 140 mm fan.
+  const r = report({ requirements: ['140 inch', '11 fans'], places: [{ site: 'Best Buy', result: 'skipped', note: 'user-specified skip', url: 'https://www.bestbuy.ca/en-ca/search?search=x' }] });
+  const places = [{ site: 'Best Buy', url: '', result: 'skipped', count: null, note: 'the user said to skip it' }, { site: 'Reddit r/CanadianHardwareSwap (trades)', url: 'https://www.reddit.com/r/CanadianHardwareSwap/search/?q=lian+li+fan&restrict_sr=1&sort=new', result: 'nothing_suitable', count: 0, note: 'only 120 mm' }];
+  const got = readReport(JSON.stringify(r), ledgerWith(r.items[0].url, places[1].url, 'https://www.bestbuy.ca/en-ca/search?search=x'), { places, request: 'Lian Li 140mm wireless fans' });
+  expect(got.report.places).toEqual([{ site: 'Best Buy', url: '', result: 'skipped', count: null, note: 'the user said to skip it' }, places[1]]);
+  expect(got.report.requirements).toEqual(['140mm', '11 fans']);
 });

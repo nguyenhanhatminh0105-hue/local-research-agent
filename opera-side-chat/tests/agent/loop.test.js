@@ -86,6 +86,46 @@ test('a run that never finishes stops at the step limit', async () => {
   expect(result.final).toMatch(/stopped after 3 steps/i);
 });
 
+test('a reply cut off at the length limit is continued, not taken as the answer', async () => {
+  // 2026-11-22: the reply ran out of room at "Let me open some of these" and the whole search ended there.
+  const { chat, seen } = scripted([
+    [{ type: 'content', text: 'Let me open some of these' }, done('length')],
+    [{ type: 'tool_calls', calls: [{ id: 'c1', name: 'open_page', args: { url: 'https://www.ebay.ca/itm/1' } }] }, done('tool_calls')],
+    [{ type: 'content', text: '{"verdict":{}}' }, done()],
+  ]);
+  const result = await runAgent({ chat, executor: fakeExecutor(), messages: start(), onEvent: () => {} });
+  expect(result.final).toBe('{"verdict":{}}');
+  expect(seen[1].messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringMatching(/cut off/i) });
+});
+
+test('a reply that keeps getting cut off ends after two nudges', async () => {
+  const cut = () => [{ type: 'content', text: 'thinking aloud' }, done('length')];
+  const { chat, seen } = scripted([cut(), cut(), cut()]);
+  const result = await runAgent({ chat, executor: fakeExecutor(), messages: start(), onEvent: () => {} });
+  expect(seen.length).toBe(3);
+  expect(result.finishReason).toBe('length');
+});
+
+test('a smaller context budget is passed to the history trimming', async () => {
+  const messages = start();
+  for (let i = 0; i < 20; i++) {
+    messages.push({ role: 'assistant', content: '', tool_calls: [{ id: `c${i}`, type: 'function', function: { name: 'open_page', arguments: '{}' } }] });
+    messages.push({ role: 'tool', tool_call_id: `c${i}`, content: 'x'.repeat(3500) });
+  }
+  const { chat, seen } = scripted([[{ type: 'content', text: 'ok' }, done()]]);
+  await runAgent({ chat, executor: fakeExecutor(), messages, onEvent: () => {}, maxContextTokens: 5000 });
+  expect(seen[0].messages.filter((m) => m.role === 'tool' && m.content.startsWith('x')).length).toBeLessThan(20);
+});
+
+test('latestPageOnly sends only the newest page whole', async () => {
+  let n = 0;
+  const executor = { ...fakeExecutor(), execute: async () => ({ text: `URL: https://a/${++n}\nTitle: P${n}\n\nbody` }) };
+  const open = (id) => [{ type: 'tool_calls', calls: [{ id, name: 'open_page', args: { url: 'x' } }] }, done('tool_calls')];
+  const { chat, seen } = scripted([open('c1'), open('c2'), [{ type: 'content', text: 'done' }, done()]]);
+  await runAgent({ chat, executor, messages: start(), onEvent: () => {}, latestPageOnly: true });
+  expect(seen[2].messages.filter((m) => m.role === 'tool').map((m) => m.content)).toEqual(['[earlier page: https://a/1 | P1]', 'URL: https://a/2\nTitle: P2\n\nbody']);
+});
+
 test('the thinking setting is passed to the model', async () => {
   const { chat, seen } = scripted([[{ type: 'content', text: 'hi' }, done()]]);
   await runAgent({ chat, executor: fakeExecutor(), messages: start(), onEvent: () => {}, thinking: false });

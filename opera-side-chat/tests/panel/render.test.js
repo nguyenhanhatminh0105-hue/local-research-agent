@@ -97,3 +97,20 @@ test('places checked link to the search that was run', () => {
   expect(md).toContain('- [Best Buy](https://www.bestbuy.ca/en-ca/search?search=1tb+nvme): found');
   expect(md).toContain('- Temu: blocked');
 });
+
+test('sites skipped for the same reason share one line', () => {
+  const r = report({ places: [
+    { site: 'Best Buy', result: 'skipped', count: null, note: 'the user said to skip it', url: '' },
+    { site: 'Amazon', result: 'skipped', count: null, note: 'the user said to skip it', url: '' },
+    { site: 'Reddit r/CanadianHardwareSwap (trades)', result: 'nothing_suitable', count: 0, note: 'only 120 mm', url: 'https://www.reddit.com/r/CanadianHardwareSwap/search/?q=lian+li+fan' },
+    { site: 'Temu', result: 'skipped', count: null, note: 'new only', url: '' },
+  ] });
+  const md = reportToMarkdown(r, []);
+  expect(md).toContain('- Skipped (the user said to skip it): Best Buy, Amazon');
+  expect(md).toContain('- [Reddit r/CanadianHardwareSwap (trades)](https://www.reddit.com/r/CanadianHardwareSwap/search/?q=lian+li+fan): nothing suitable (only 120 mm)');
+  expect(md).toContain('- Temu: skipped (new only)');
+  expect(md).not.toContain('- Best Buy: skipped');
+  const html = renderReport(r, []);
+  expect(html).toContain('Skipped (the user said to skip it): Best Buy, Amazon');
+  expect(html.match(/<li class="pl-skipped">/g).length).toBe(2);
+});

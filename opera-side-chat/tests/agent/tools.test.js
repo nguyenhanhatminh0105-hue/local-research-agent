@@ -4,26 +4,35 @@ import { VisitLedger } from '../../extension/src/report/schema.js';
 
 const el = (o) => ({ tag: 'button', type: '', role: '', label: '', name: '', id: '', placeholder: '', autocomplete: '', inForm: false, formIsSearch: false, ...o });
 
-function setup({ elements = {}, redirects = {}, pageText = 'Monitor $180 ' + 'listing details '.repeat(120), pageTexts = null, approve = async () => true, clickGoesTo = null } = {}) {
+function setup({ elements = {}, redirects = {}, pageText = 'Monitor $180 ' + 'listing details '.repeat(120), pageTexts = null, approve = async () => true, clickGoesTo = null, privateAllowed = true, pageLimits, backTo = 'https://www.kijiji.ca/back', hangReads = 0 } = {}) {
   const calls = { created: 0, navigated: [], acted: [], paced: [], slept: [], approvals: [], wentBack: 0 };
   const state = { windowOpen: false, url: 'about:blank', nextId: 1 };
   const chromeApi = {
+    extension: { isAllowedIncognitoAccess: async () => privateAllowed },
     windows: {
-      create: async (opts) => { calls.created++; calls.createOpts = opts; state.windowOpen = true; state.windowId = state.nextId++; state.tabId = state.nextId++; state.url = 'about:blank'; return { id: state.windowId, tabs: [{ id: state.tabId }] }; },
+      create: async (opts) => { calls.created++; calls.createOpts = opts; state.windowOpen = true; state.windowId = state.nextId++; state.tabId = state.nextId++; state.url = 'about:blank'; return { id: state.windowId, incognito: Boolean(opts.incognito), tabs: [{ id: state.tabId }] }; },
       get: async (id) => { if (!state.windowOpen || id !== state.windowId) throw new Error('No window with id'); return { id }; },
       remove: async () => { state.windowOpen = false; },
     },
     tabs: {
       get: async (id) => { if (!state.windowOpen || id !== state.tabId) throw new Error('No tab with id'); return { id, url: state.url, status: 'complete', title: 'T' }; },
       update: async (id, { url }) => { calls.navigated.push(url); state.url = redirects[url] || url; },
-      goBack: async () => { calls.wentBack++; state.url = 'https://www.kijiji.ca/back'; },
+      goBack: async () => { calls.wentBack++; state.url = backTo; },
       captureVisibleTab: async () => 'data:image/jpeg;base64,SHOT',
     },
     scripting: {
       executeScript: async ({ func, args = [] }) => {
         // The real browser rejects undefined arguments ("Value is unserializable").
         if (args.some((a) => a === undefined)) throw new Error('Value is unserializable.');
-        if (func.name === 'extractPageInPage') return [{ result: { url: state.url, title: 'T', text: pageTexts ? (pageTexts.length > 1 ? pageTexts.shift() : pageTexts[0]) : pageText, elements: [{ n: 1, label: 'Next', kind: 'link' }], truncated: false } }];
+        if (func.name === 'extractPageInPage') {
+          // A page whose renderer stopped answering: the injection never settles.
+          if (hangReads > 0) { hangReads--; return new Promise(() => {}); }
+          calls.extractArgs = args;
+          // An entry is page text, or a whole page ({ text, elements }).
+          const next = pageTexts ? (pageTexts.length > 1 ? pageTexts.shift() : pageTexts[0]) : pageText;
+          const content = typeof next === 'string' ? { text: next, elements: [{ n: 1, label: 'Next', kind: 'link' }] } : next;
+          return [{ result: { url: state.url, title: 'T', truncated: false, ...content } }];
+        }
         if (func.name === 'describeElementInPage') return [{ result: elements[args[0]] ?? null }];
         if (func.name === 'actOnElementInPage') { calls.acted.push(args); if (clickGoesTo) state.url = clickGoesTo; return [{ result: { ok: true } }]; }
         return [{ result: undefined }];
@@ -49,6 +58,8 @@ function setup({ elements = {}, redirects = {}, pageText = 'Monitor $180 ' + 'li
     approveDomain: async (domain, reason) => { calls.approvals.push([domain, reason]); return approve(domain); },
     notes,
     sleep,
+    scriptTimeoutMs: 20,
+    ...(pageLimits ? { pageLimits } : {}),
   });
   return { executor, calls, state, ledger, notes, prefs };
 }
@@ -140,6 +151,13 @@ test('a closed research window is reopened by the next tool', async () => {
   expect(r.text).not.toMatch(/^ERROR/);
 });
 
+test('a research window that cannot be private stops the turn instead of reaching the model', async () => {
+  const { executor, calls } = setup({ privateAllowed: false });
+  const err = await executor.execute('open_page', { url: 'https://www.kijiji.ca/a' }).catch((e) => e);
+  expect(err?.name).toBe('PrivateWindowError');
+  expect(calls.navigated).toEqual([]);
+});
+
 test('a captcha page is reported as blocked', async () => {
   const { executor } = setup({ redirects: { 'https://www.amazon.ca/s?k=monitor': 'https://www.amazon.ca/errors/validateCaptcha' } });
   const r = await executor.execute('open_page', { url: 'https://www.amazon.ca/s?k=monitor' });
@@ -208,4 +226,72 @@ test('a page that really is short is returned after a bounded wait', async () =>
   const r = await executor.execute('open_page', { url: 'https://www.kijiji.ca/b-saskatoon/ssd/k0l1700197' });
   expect(r.text).toContain('Only one result $25');
   expect(calls.slept.filter((ms) => ms === 1500).length).toBe(5);
+});
+
+// Lines long enough that a page isn't mistaken for one still loading (under 1,500 characters).
+const line = (word) => `${word} ${'listing details '.repeat(100)}`;
+const pageOf = (words, elements) => ({ text: words.map(line).join('\n'), elements });
+const link = (n, label) => ({ n, label, kind: 'link' });
+
+test('the executor reads pages with its page limits', async () => {
+  const limits = { maxTokens: 2000, maxElements: 60, maxLabel: 60 };
+  const { executor, calls } = setup({ pageLimits: limits });
+  await executor.execute('open_page', { url: 'https://www.kijiji.ca/a' });
+  expect(calls.extractArgs[0]).toEqual(limits);
+});
+
+test('scrolling the same page sends only new lines and elements', async () => {
+  const { executor } = setup({ pageTexts: [pageOf(['ALPHA', 'BRAVO'], [link(1, 'First')]), pageOf(['ALPHA', 'BRAVO', 'CHARLIE'], [link(1, 'First'), link(2, 'Second')])] });
+  await executor.execute('open_page', { url: 'https://www.kijiji.ca/a' });
+  const r = await executor.execute('scroll', { direction: 'down' });
+  expect(r.text.startsWith('New on this page (https://www.kijiji.ca/a; earlier content and element numbers still apply):')).toBe(true);
+  expect(r.text).toContain('CHARLIE');
+  expect(r.text).toContain('[2] link "Second"');
+  expect(r.text).not.toContain('ALPHA');
+  expect(r.text).not.toContain('[1]');
+});
+
+test('re-reading an unchanged page says nothing is new', async () => {
+  const { executor } = setup({ pageTexts: [pageOf(['ALPHA', 'BRAVO'], [link(1, 'First')])] });
+  await executor.execute('open_page', { url: 'https://www.kijiji.ca/a' });
+  const r = await executor.execute('read_page', {});
+  expect(r.text).toBe('Nothing new on this page (https://www.kijiji.ca/a) since the last read.');
+});
+
+test('a click that stays on the same address replies with what it revealed', async () => {
+  const { executor } = setup({
+    elements: { 1: el({ label: 'Show specs' }) },
+    pageTexts: [pageOf(['ALPHA', 'BRAVO'], [link(1, 'Show specs')]), pageOf(['ALPHA', 'BRAVO', 'Specs: 75x75 VESA'], [link(1, 'Show specs')])],
+  });
+  await executor.execute('open_page', { url: 'https://www.kijiji.ca/v-monitor/55' });
+  const r = await executor.execute('click', { n: 1 });
+  expect(r.text.startsWith('New on this page (')).toBe(true);
+  expect(r.text).toContain('Specs: 75x75 VESA');
+  expect(r.text).not.toContain('ALPHA');
+});
+
+test('going back sends the whole page again', async () => {
+  const results = 'https://www.kijiji.ca/b-monitor';
+  const { executor } = setup({
+    elements: { 1: el({ tag: 'a', label: 'Listing one' }) },
+    clickGoesTo: 'https://www.kijiji.ca/v-monitor/55',
+    backTo: results,
+    pageTexts: [pageOf(['RESULTS ONE', 'RESULTS TWO'], [link(1, 'Listing one')]), pageOf(['LISTING PAGE'], [link(1, 'Back')]), pageOf(['RESULTS ONE', 'RESULTS TWO'], [link(1, 'Listing one')])],
+  });
+  await executor.execute('open_page', { url: results });
+  await executor.execute('click', { n: 1 });
+  const r = await executor.execute('go_back', {});
+  expect(r.text.startsWith(`URL: ${results}`)).toBe(true);
+  expect(r.text).toContain('RESULTS ONE');
+  expect(r.text).toContain('RESULTS TWO');
+});
+
+test('a page that stops answering gives an error and a fresh window instead of hanging the agent', async () => {
+  const { executor, calls, state } = setup({ hangReads: 1 });
+  const r = await executor.execute('open_page', { url: 'https://www.bestbuy.ca/en-ca/search?search=x3d' });
+  expect(r.text).toMatch(/^ERROR: the page stopped responding/);
+  expect(state.windowOpen).toBe(false); // the hung window is closed
+  const again = await executor.execute('open_page', { url: 'https://www.bestbuy.ca/en-ca/search?search=x3d' });
+  expect(again.text).toContain('Monitor $180');
+  expect(calls.created).toBe(2);
 });
