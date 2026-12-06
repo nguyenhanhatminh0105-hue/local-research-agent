@@ -49,7 +49,7 @@ If any of these are missing, ask for them in one short message. Then read `prefe
 If the user gives search words, search with exactly those words, without adding the category, "gaming" or the socket. If they name sites to skip, skip them.
 
 ### 2. Search every site
-Follow `references/sites.md` for each site's rules (Best Buy is Saskatoon store pickup only, Marketplace and Kijiji cover Alberta, Saskatchewan and Manitoba, but outside the Saskatoon area only sellers who deliver or ship count, and so on). For each listing worth a look, record: title, exact model, price, currency, condition, seller, location or shipping origin, delivery time, link.
+Follow `references/sites.md` for each site's rules (Best Buy is Saskatoon store pickup only, Marketplace and Kijiji cover Alberta, Saskatchewan and Manitoba, and a listing anywhere in those provinces counts, because the user asks far-away sellers about delivery, and so on). For each listing worth a look, record: title, exact model, price, currency, condition, seller, location or shipping origin, delivery time, link.
 
 Skip obvious non-matches quickly, but remember them for the "didn't make the list" section if they are close calls or tempting prices.
 
@@ -89,7 +89,7 @@ If the user tells you something lasting ("never Acer", "that seller ghosted me",
 
 ## Trading or selling something the user owns
 When the user wants to trade or sell (for example "who would trade an RTX 4090 for my 7900 XTX"), the search is for people, not products.
-1. Search the second-hand sites and r/CanadianHardwareSwap (see `references/sites.md`): the Saskatoon area, or anywhere in Alberta, Saskatchewan or Manitoba if they deliver or ship. Skip stores. Use short, loose words, one model at a time: the user's item ("7900 xtx", "wtb 7900 xtx") and each thing they want in return ("4090").
+1. Search the second-hand sites and r/CanadianHardwareSwap (see `references/sites.md`): anywhere in Alberta, Saskatchewan or Manitoba (the user asks far-away people about delivery), or farther if they ship. Skip stores. Use short, loose words, one model at a time: the user's item ("7900 xtx", "wtb 7900 xtx") and each thing they want in return ("4090").
 2. A lead is a post from someone who wants the user's item, or a listing of what the user wants whose seller says they're open to trades. A listing of the user's own item for sale is not a lead; at most it shows what the item sells for.
 3. For each lead, note: who, what they offer or want, any cash either way, asking price, condition, location, date posted, the exact words that show they'd trade, and the link to the post.
 4. Never message anyone. In the report each lead is one item: "price" and "total" are the cash involved (0 for a straight swap) and "totalBreakdown" says the deal in words. The verdict is "wait", naming the best lead to reply to.

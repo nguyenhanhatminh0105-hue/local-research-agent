@@ -169,6 +169,16 @@ Full comparison in `docs/moe-evaluation.md`. The first attempt stopped right aft
 | 77 | **Turns "I don't need" into a must-have** (MoE plan) | "I don't need another controller, so single packs without one are fine" became the must-have "No controller needed". No listing was rejected for it this time. | Plan prompt: only what the user requires is a must-have; what they don't need, or are fine with either way, is left out (tested) |
 | 78 | **Summarizes exact model codes into family names** (MoE plan) | The ten codes in the request (14TL1W1B, ...) became "TL Wireless 140, SL-INF Wireless 140, or LCD versions". | Plan prompt: every model number the user lists stays in the must-have that names it (tested). Agents had matched by name and rejected the wired SL-INF correctly |
 
+### Added 2026-12-05 (test run of #75–78: an X3D CPU search on qwen3.5-27b)
+
+34 minutes, 313 model calls, report valid, no cut-offs. The #76 guard fired 8 times and saved a 9950X3D on Amazon that would have gone unnoted.
+
+| # | Flaw | What happened | Fix now in place |
+|---|---|---|---|
+| 79 | **Applies the distance rule to some pickups and not others** (and the rule was wrong) | Six potential items were private sales in Regina, Calgary, Edmonton and St. Albert, with "buy" the used 7800X3D in Regina, while five others (Calgary, Edmonton, Winnipeg) were rejected as "pickup only" under the prompt's rule: outside Saskatoon only sellers who deliver count. The user wants all of them: they ask far-away sellers whether they deliver or meet partway. | Prompts and skill: a private listing anywhere in Alberta, Saskatchewan or Manitoba counts however far (r/CanadianHardwareSwap: AB, SK, MB, or anywhere if it ships); the report never rejects one for distance, and a verdict recommending one says to ask the seller about delivery first (tested) |
+| 80 | **Notes listings at made-up addresses** | The Edmonton Marketplace agent saved notes on four listings at item/1740008600390049 to ...052, consecutive numbers it never opened. Two reached the potential items; `groundReport` set those aside as unverified, but the report still reasoned from the made-up notes. | Harness: `add_note` refuses a link to a listing page that was never opened, and says to open it or use the search address (search pages and notes without a link are saved). It answers ERROR, not REFUSED, because a site agent stops at a REFUSED. A verdict whose item is set aside as unverified becomes "wait" and says why, instead of "Buy now" over a listing that isn't shown (tested) |
+| 81 | **Repeated buttons crowd out listings** | On the Marketplace and Kijiji results, one "Add to My Favourites" button per listing, plus a second link to each listing, took about half of a site agent's 60 elements. | Page reader: a link to an address already listed, or a button with a label already listed, is left out (tested) |
+
 ## Harness faults (mine, not the model's)
 
 Found and fixed on 2026-11-20. Each would have been blamed on the model.

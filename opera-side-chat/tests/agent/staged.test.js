@@ -282,7 +282,10 @@ test('the report step writes with thinking off and is told the distance rule; si
   await run(model, fakeExecutors());
   const report = model.calls.find((c) => c.step === 'report');
   expect(report.request.thinking).toBe(false);
-  expect(report.request.messages[0].content).toMatch(/pickup only, too far/);
+  // The user asks far-away sellers about delivery (2026-12-05), so distance rejects nothing.
+  expect(report.request.messages[0].content).toMatch(/never rejected for its distance/);
+  expect(report.request.messages[0].content).toMatch(/ask the seller about delivery/);
+  for (const c of model.calls) expect(c.request.messages[0].content, c.step).not.toMatch(/too far|unless the post offers shipping/);
   expect(report.request.messages[0].content).toMatch(/Every listing in the notes appears once/);
   expect(model.calls.filter((c) => c.step === 'site').every((c) => c.request.thinking === true)).toBe(true);
 });

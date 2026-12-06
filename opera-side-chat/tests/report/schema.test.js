@@ -50,11 +50,21 @@ test('groundReport keeps visited items and sets aside the rest', () => {
   expect(input.items.length).toBe(2);
 });
 
-test('a verdict pointing at an unverified item is cleared', () => {
+test('a verdict pointing at an unverified item is cleared, and says why', () => {
   const ledger = new VisitLedger();
   const { report: grounded } = groundReport(report(), ledger);
   expect(grounded.items).toEqual([]);
   expect(grounded.verdict.item).toBe(null);
+  // "Buy now" with the reason for a listing that isn't shown any more would mislead.
+  expect(grounded.verdict.decision).toBe('wait');
+  expect(grounded.verdict.reason).toMatch(/^The pick, LG 27GR75Q, .*never opened/);
+});
+
+test('the verdict follows its item when an earlier one is set aside', () => {
+  const ledger = new VisitLedger();
+  ledger.add('https://www.bestbuy.ca/en-ca/product/123');
+  const r = report({ items: [item({ name: 'Made up', url: 'https://www.amazon.ca/dp/NOPE' }), item()], verdict: { decision: 'buy', item: 2, reason: 'Good price', until: null } });
+  expect(groundReport(r, ledger).report.verdict).toEqual({ decision: 'buy', item: 1, reason: 'Good price', until: null });
 });
 
 test('the format instruction replaces step 6 and shows the shape', () => {

@@ -184,6 +184,20 @@ test('a declined extra domain stays closed', async () => {
   expect((await executor.execute('open_page', { url: 'https://shady.biz/' })).text.startsWith('REFUSED:')).toBe(true);
 });
 
+test('a note linking a listing that was never opened is refused', async () => {
+  const { executor, notes, ledger } = setup();
+  ledger.add('https://www.facebook.com/marketplace/item/1740008600390049/');
+  ledger.add('https://www.facebook.com/marketplace/edmonton/search?query=x3d');
+  const made = await executor.execute('add_note', { note: { title: '7950X3D', link: 'https://www.facebook.com/marketplace/item/1740008600390051/' } });
+  expect(made.text).toMatch(/^ERROR: .*never opened/); // not REFUSED: site agents stop at a REFUSED
+  expect(made.text).toContain('search address');
+  // Opened listings (any parameters), search pages and notes without a link are saved.
+  await executor.execute('add_note', { note: { title: '9800X3D', link: 'https://www.facebook.com/marketplace/item/1740008600390049/?ref=search' } });
+  await executor.execute('add_note', { note: { title: 'PCs in the results', url: 'https://www.facebook.com/marketplace/edmonton/search?query=x3d' } });
+  await executor.execute('add_note', { note: { title: 'No link' } });
+  expect(notes.map((n) => n.title)).toEqual(['9800X3D', 'PCs in the results', 'No link']);
+});
+
 test('skills, notes, preferences and screenshots', async () => {
   const { executor, notes, prefs } = setup();
   expect((await executor.execute('use_skill', { name: 'product-research' })).text).toBe('SKILL BODY\n\nFORMAT');

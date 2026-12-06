@@ -69,6 +69,7 @@ export function extractPageInPage({ maxTokens = 4000, maxElements = 150, maxLabe
   let next = numbered.length ? Number(document.documentElement.getAttribute('data-lsc-last')) || 0 : 0;
   for (const el of numbered) next = Math.max(next, Number(el.getAttribute('data-lsc-n')) || 0);
   const elements = [];
+  const listed = new Set();
   const candidates = document.querySelectorAll('a[href], button, input:not([type=hidden]), select, textarea, [role=button], [role=link], [role=searchbox]');
   // Main-content elements (listings) come first; menus and footers only fill what room is left.
   const primary = [];
@@ -92,6 +93,15 @@ export function extractPageInPage({ maxTokens = 4000, maxElements = 150, maxLabe
       : tag === 'select' ? 'select'
         : tag === 'input' && !['button', 'submit', 'image', 'reset'].includes(el.type) || tag === 'textarea' || role === 'searchbox' ? 'input'
           : 'button';
+    // Repeats add nothing: on 2026-12-05 one "Add to My Favourites" per listing, and a second
+    // link to each listing, took about half of a site agent's 60 elements. A link is a repeat
+    // when its address was listed already ("#" links count by label), anything else by label.
+    if (kind !== 'input') {
+      const href = tag === 'a' ? el.getAttribute('href') || '' : '';
+      const key = kind === 'link' && href && !/^(#|javascript:)/i.test(href) ? `link ${el.href}` : `${kind} ${label}`;
+      if (listed.has(key)) continue;
+      listed.add(key);
+    }
     let n = Number(el.getAttribute('data-lsc-n'));
     if (!n) {
       n = ++next;

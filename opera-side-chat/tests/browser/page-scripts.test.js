@@ -168,3 +168,17 @@ test('links in the main content are numbered before menus and footers', () => {
   expect(elements[0].label).toBe('Samsung 990 Pro 1TB');
   expect(elements.length).toBe(150);
 });
+
+// 2026-12-05: on search pages one "Add to My Favourites" per listing, and a second link to each
+// listing, took about half of a site agent's 60 elements. Repeats are left out, so more listings fit.
+test('repeated buttons and second links to the same address are left out', () => {
+  const items = Array.from({ length: 40 }, (_, i) => `<div><a href="/item/${i}">Ryzen listing ${i}</a><a href="/item/${i}">See details</a><button>Add to My Favourites</button></div>`).join('');
+  document.body.innerHTML = `<main>${items}<a href="/item/a">Same title</a><a href="/item/b">Same title</a><a href="#">Show more</a><a href="#">Filters</a></main>`;
+  const { elements } = extractPageInPage({ maxElements: 60 });
+  const labels = elements.map((e) => e.label);
+  expect(labels.filter((l) => l === 'Add to My Favourites')).toHaveLength(1);
+  expect(labels.filter((l) => l === 'See details')).toHaveLength(0);
+  expect(labels.filter((l) => l.startsWith('Ryzen listing'))).toHaveLength(40);
+  expect(labels.filter((l) => l === 'Same title')).toHaveLength(2); // two listings, two addresses
+  expect(labels).toEqual(expect.arrayContaining(['Show more', 'Filters'])); // "#" links differ by label
+});

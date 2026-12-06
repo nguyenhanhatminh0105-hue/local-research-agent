@@ -74,13 +74,13 @@ On second-hand sites (Kijiji, Marketplace, Poshmark, r/CanadianHardwareSwap) use
 
 ## Second-hand (Alberta, Saskatchewan and Manitoba)
 
-**Facebook Marketplace**: opened with the user's sign-in (like Reddit), because it doesn't work signed out. Search the city in the address you're given. A listing in or right next to Saskatoon counts as it is (pickup, within the pickup distance in `preferences.md`). Anywhere else in Alberta, Saskatchewan or Manitoba, a listing only counts if it says the seller delivers or ships: quote those words in the note. Otherwise reject it as "pickup only, too far". Skip listings outside those three provinces. Note where the item is.
+**Facebook Marketplace**: opened with the user's sign-in (like Reddit), because it doesn't work signed out. Search the city in the address you're given. A listing anywhere in Alberta, Saskatchewan or Manitoba counts, however far from Saskatoon: the user asks those sellers whether they deliver or meet partway (unless `preferences.md` sets a maximum pickup distance). If it says the seller delivers or ships, quote those words in the note. Skip listings outside those three provinces. Note where the item is.
 
-**Kijiji (kijiji.ca)**: search the province in the address you're given. A listing in or right next to Saskatoon counts as it is (pickup). Anywhere else in Alberta, Saskatchewan or Manitoba, a listing only counts if it says the seller delivers or ships: quote those words in the note. Otherwise reject it as "pickup only, too far". Note where the item is.
+**Kijiji (kijiji.ca)**: search the province in the address you're given. A listing anywhere in Alberta, Saskatchewan or Manitoba counts, however far from Saskatoon: the user asks those sellers whether they deliver or meet partway (unless `preferences.md` sets a maximum pickup distance). If it says the seller delivers or ships, quote those words in the note. Note where the item is.
 
 **Poshmark (poshmark.ca)**: Canadian listings.
 
-**Reddit r/CanadianHardwareSwap (trades)**: opened with the user's sign-in (Reddit blocks private windows). Canada-wide buy, sell and trade forum for computer parts, the best place for GPU trades. Post titles read `[CA-SK] [H] what they have [W] what they want`: `[H]` is what they offer, `[W]` what they want, and the province code says where they are. Use it for used computer parts and for trades. Only posts from Saskatchewan (`SK`) count, unless the post offers shipping. Note the poster's confirmed-trade count when it's shown (their flair) and the date posted; skip posts marked sold or closed.
+**Reddit r/CanadianHardwareSwap (trades)**: opened with the user's sign-in (Reddit blocks private windows). Canada-wide buy, sell and trade forum for computer parts, the best place for GPU trades. Post titles read `[CA-SK] [H] what they have [W] what they want`: `[H]` is what they offer, `[W]` what they want, and the province code says where they are. Use it for used computer parts and for trades. Posts from Alberta, Saskatchewan or Manitoba (`AB`, `SK`, `MB`) count, however far (the user asks about delivery); posts from elsewhere count only if they offer shipping. Note the poster's confirmed-trade count when it's shown (their flair) and the date posted; skip posts marked sold or closed.
 
 ## Price history
 

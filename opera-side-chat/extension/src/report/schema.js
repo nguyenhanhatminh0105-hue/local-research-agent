@@ -221,12 +221,21 @@ export function groundReport(report, ledger) {
   // A skipped place gets no fallback link: on 2026-12-04 Best Buy was skipped, but the check step
   // had opened a Best Buy search, so "Best Buy: skipped" linked to it.
   const places = (report.places || []).map((p) => ({ ...p, url: p.url && ledger.has(p.url) ? p.url : p.result === 'skipped' ? '' : searchLinkFor(p.site, ledger) }));
-  const picked = report.items[(report.verdict?.item ?? 0) - 1];
-  const at = picked ? items.indexOf(picked) : -1;
   return {
-    report: { ...report, places, items, rejected, verdict: { ...report.verdict, item: at >= 0 ? at + 1 : null } },
+    report: { ...report, places, items, rejected, verdict: verdictAfter(report, items, (it) => `The pick, ${it.name}, links a page that was never opened, so it's listed under "Unverified".`) },
     unverified,
   };
+}
+
+// The verdict once some items were taken out: it follows its item to its new position, and if its
+// item is gone it becomes "wait" and says why, instead of "Buy now" over a listing that isn't shown.
+function verdictAfter(report, items, whyGone) {
+  const v = report.verdict;
+  const picked = report.items[(v?.item ?? 0) - 1];
+  if (!picked) return { ...v, item: null };
+  const at = items.indexOf(picked);
+  if (at >= 0) return { ...v, item: at + 1 };
+  return { ...v, decision: 'wait', item: null, reason: `${whyGone(picked)} ${items.length ? 'Compare the potential items below.' : 'Nothing else made the list.'}` };
 }
 
 const EXAMPLE = {

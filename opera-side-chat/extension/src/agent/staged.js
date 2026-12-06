@@ -143,7 +143,7 @@ const BUY_STEPS = `1. Open the search address you are given. Scan the whole resu
 2. Open (click its title) each listing that could meet every must-have and the budget, at most 4. Read it, then call add_note with: title, exact model, price, currency, condition, seller, location, link (the "URL:" line of the listing's own page), and for each must-have a one-word status: met, missed or unknown (don't copy the must-have's text). Keep each note under about 60 words: on 2026-11-29 notes averaged 314 tokens and writing them was a quarter of the site agents' time. What a page doesn't state is "unknown": never fill it in from memory. If a listing could fit but its page doesn't confirm a must-have (no brand, model or specs), take a screenshot and look at the photos for a logo, model label or shape, then add "needs_lookup" to its note: the model, or what the photo suggests.
    Open each listing once: the "[earlier page: ...]" lines show what you already opened. If an opened listing doesn't fit, add_note its title and why, in one line.
    Listings in the results that are the right kind of product but plainly fail a must-have (the wrong size, the wired version): don't open them; save one add_note that lists their titles, prices and why, with the search address as the link.
-3. Also note the cheapest listing that meets every must-have, even if it is over budget, and the price before tax, and any listing that fails only a site rule (such as online only, or pickup too far), with that reason.`;
+3. Also note the cheapest listing that meets every must-have, even if it is over budget, and the price before tax, and any listing that fails only a site rule (such as online only), with that reason.`;
 
 // For a user trading or selling what they own: the search is for people, not products.
 const TRADE_STEPS = `This is a trade search: the user wants to trade or sell what they have, not buy. Look for people:
@@ -151,7 +151,7 @@ const TRADE_STEPS = `This is a trade search: the user wants to trade or sell wha
 - listings of what the user wants in return whose seller says they are open to trades ("trades welcome", "open to trades", "trade?").
 1. Open the search address you are given and scan the results. Then try the other side once: change the address to search for what the user wants in return, one model at a time.
 2. Open each likely post or listing (at most 6). Read it, then call add_note with: who (the seller or poster), what they offer or want, any cash either way, their asking price, condition, location, the date posted, the exact words that show they want or would trade, and the link (the "URL:" line of the post's own page).
-3. Only the Saskatoon area counts, unless the post offers shipping. A listing of the user's own item for sale is not a lead: skip it.`;
+3. A poster outside Saskatoon counts wherever the site's rules allow: the user asks them about delivery. A listing of the user's own item for sale is not a lead: skip it.`;
 
 function sitePrompt({ site, plan, today }) {
   return `# Research step: one site
@@ -173,7 +173,7 @@ The site's rules:
 ${site.rules || '(none)'}
 
 When you're done, reply with only this JSON:
-{"site": "${site.site}", "url": "<the search address you opened last>", "result": "found" (a noted listing meets every must-have and the site's rules, such as pickup distance) | "nothing_suitable" | "blocked" | "skipped", "count": <listings that meet them>, "note": "<one short line>"}`;
+{"site": "${site.site}", "url": "<the search address you opened last>", "result": "found" (a noted listing meets every must-have and the site's rules, such as store pickup) | "nothing_suitable" | "blocked" | "skipped", "count": <listings that meet them>, "note": "<one short line>"}`;
 }
 
 function checkPrompt({ plan, today, checkSites, lookupSites = [] }) {
@@ -201,7 +201,7 @@ Today's date is ${today}.
 The browsing is done. Write the report from the plan, the places and the notes in the next message: they are everything that was found. Use only facts from the notes: a price, spec or link that no note gives doesn't go in, and what no note states is "unknown".
 Money: "total" is what the user pays. New items from Canadian stores: price + 11% tax (5% GST + 6% PST) + delivery. Private sales: the price. Convert US-dollar prices and say how in totalBreakdown. The budget is a total: an item whose total is over it is a near-miss or goes under "rejected", never the recommendation.
 A listing noted "needs_lookup" that no later note confirms goes under "rejected" with the reason "couldn't confirm specs: not a match".
-Distance: a private-sale listing outside Saskatoon goes under "rejected" as "pickup only, too far", unless its note quotes the seller saying they deliver or ship.
+Distance: a private-sale listing outside Saskatoon is never rejected for its distance: the user asks those sellers whether they deliver or meet partway. Give its place in "location". If the recommendation is one, the verdict's reason says to ask the seller about delivery first.
 Every listing in the notes appears once, under "items" or "rejected". A reason comes from the notes or the request, never from a guess about what the user prefers.
 If the plan's mode is "trade": each lead (a person who wants the user's item, or offers what the user wants and is open to trades) is one entry in "items": "name" says what they offer or want, "price" and "total" are the cash involved (0 for a straight swap), "totalBreakdown" says the deal in words, "reviews" quotes the words that show they'd trade. Listings that aren't leads go under "rejected". "verdict.decision" is "wait" and the reason names the best lead to reply to, if any.
 

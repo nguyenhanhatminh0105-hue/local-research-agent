@@ -1,7 +1,7 @@
 // A/B test of another model against a recorded staged search, without the browser: replays recorded
 // steps (the exact rendered prompts from a `lms log stream --source model --json` capture) through
 // /v1/completions, one at a time, and compares each reply with what the recorded model did.
-//   node research/moe-ab.mjs <raw.jsonl> --model <id> [--sample 40] [--skip report,check,plan] [--no-think site,plan] [--out results.json]
+//   node research/moe-ab.mjs <raw.jsonl> --model <id> [--sample 40] [--offset 0] [--skip report,check,plan] [--no-think site,plan] [--out results.json]
 // --no-think: replay those step kinds with thinking off (the empty think block the chat template writes then).
 // Steps: every plan step, an even sample of site-agent steps, the last check step, the last report step.
 // Speed: time to first token (reading the prompt) and writing speed, measured from the stream.
@@ -33,7 +33,9 @@ const of = (k) => pairs.filter((p) => p.kind === k);
 const site = of('one site');
 const step = Math.max(1, Math.floor(site.length / sample));
 const skipKinds = String(flag('--skip', '')).split(',').filter(Boolean); // e.g. --skip report,check
-const picked = [...of('plan'), ...site.filter((_, i) => i % step === 0).slice(0, sample), ...of('check').slice(-1), ...of('report').slice(-1)].filter((p) => !skipKinds.some((k) => p.kind.includes(k)));
+// --offset N picks a different, equally spread set of site steps, so two replays can run side by side.
+const offset = Number(flag('--offset', 0)) % step;
+const picked = [...of('plan'), ...site.filter((_, i) => i % step === offset).slice(0, sample), ...of('check').slice(-1), ...of('report').slice(-1)].filter((p) => !skipKinds.some((k) => p.kind.includes(k)));
 
 const call = (text) => {
   const m = String(text).match(/<function=([\w-]+)>([\s\S]*?)<\/function>/);
@@ -86,7 +88,7 @@ for (const [n, p] of picked.entries()) {
     const v = j ? validateReport(normalizeReport(j)) : { ok: false, errors: ['not JSON'] };
     row.reportOk = v.ok; row.reportErrors = v.errors?.slice(0, 3);
   }
-  row.reply = r.text.slice(0, 600);
+  row.reply = p.kind === 'report' ? r.text : r.text.slice(0, 600); // a whole report, to compare its contents
   row.recordedReply = String(p.recorded).slice(0, 600);
   results.push(row);
   console.log(`${String(n).padStart(3)} ${p.kind.padEnd(8)} ttft ${row.ttft}s total ${row.total}s out ${row.outTokens} | 27B: ${row.recorded} -> ${model}: ${row.got}${row.sameTarget === false ? ' (other target)' : ''}${p.kind === 'report' ? ` report ${row.reportOk ? 'OK' : 'FAILED ' + row.reportErrors}` : ''}`);

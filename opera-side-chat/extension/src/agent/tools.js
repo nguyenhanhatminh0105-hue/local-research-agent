@@ -4,6 +4,7 @@
 
 import { isAllowedUrl, clickVerdict, typeVerdict, detectWall } from '../guard/rules.js';
 import { extractPageInPage, describeElementInPage, actOnElementInPage } from '../browser/page-scripts.js';
+import { isSearchPage } from '../report/schema.js';
 
 const MAX_WAIT_SECONDS = 10;
 const SETTLE_AFTER_ACTION_MS = 1500;
@@ -229,6 +230,13 @@ export function createToolExecutor({ chromeApi, researchWindow, pacer, ledger, s
     },
 
     add_note({ note }) {
+      // A note's link must be a page that was opened. On 2026-12-05 the Edmonton Marketplace agent
+      // noted four listings at made-up addresses (item/1740008600390049 to ...052). ERROR, not
+      // REFUSED: a site agent stops at a REFUSED, and this only needs the right link.
+      const link = [note?.link, note?.url].find((v) => typeof v === 'string' && /^https?:/i.test(v));
+      if (link && !isSearchPage(link) && !ledger.has(link)) {
+        return `ERROR: ${link} was never opened, so this note wasn't saved. Open the listing and use the "URL:" line of its page, or, for a listing seen only in the results, use the search address as the link.`;
+      }
       notes.push(note);
       return `Note saved (${notes.length} so far).`;
     },

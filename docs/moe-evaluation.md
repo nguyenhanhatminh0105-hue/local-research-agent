@@ -90,6 +90,27 @@ Tuning replays on the same recorded search (40 site steps each, `--sample 40 --s
 
 Read: agreement moves by about 6 of 40 between runs at temperature 1.0, so these runs can't separate thinking on from off. Time can: thinking off halves the MoE's site steps, and doesn't change the 27B's (it already keeps its site thinking to a sentence). So site agents now run with thinking off when the model setting names the MoE (`siteThinking` in settings overrides it), and the 27B keeps its thinking. Loading the MoE at 90% GPU offload writes faster than full offload while other programs hold GPU memory (`lms load qwen/qwen3.6-35b-a3b --gpu 0.9`). To test the MoE again: close GPU-heavy programs first, and set the model setting to its own name rather than loading it under the 27B's identifier, so the extension can tell which model it is.
 
+## Qwen3.8-27B and MTP drafting (2026-12-05)
+
+Qwen3.8-27B (unsloth UD-Q4_K_M, 16.6 GB) has the same architecture and size as the 3.5-27B in use, plus an MTP layer for drafting tokens. LM Studio turns MTP on by default for a model that has one (`--no-speculative-draft-mtp` turns it off). Same recorded fan search, all at 49,152 context and 4 slots on Vulkan:
+
+| Run | Writing speed | Tokens per site step | Time | Same action as the recording |
+|---|---|---|---|---|
+| 3.5, one request at a time, 20 site steps | 41 tok/s | 180 | 3.2 min | 16/20 |
+| 3.8, MTP off | 41 tok/s | 348 | 4.5 min | 10/20 |
+| 3.8, MTP on | 86 tok/s | 337 | 3.1 min | 12/20 |
+| 3.5, three at once (the extension's lanes), the same 30 site steps | | 124 | **185 s** | 25/30 |
+| 3.8, three at once, MTP off | | 214 | 212 s | 16/30 |
+| 3.8, three at once, MTP on | | 201 | 251 s | 17/30 |
+| Report step: 3.5 / 3.8 with MTP | 36 / 96 tok/s | 4,427 / ~6,100 | 122 s / 63–77 s | |
+
+Read:
+- MTP doubles the writing speed of a single request, and slows three at once: drafting wastes the GPU's time when requests share it. LM Studio sets it at load, not per request.
+- 3.8 writes about twice as much per step (longer thinking), so the site agents, most of a search, take 15% longer with MTP off and 36% longer with it on.
+- Reports, from the same notes (one request, so n = 3 for 3.5 counting the recording, 2 for 3.8): all four said "wait", correctly. Both 3.5 reports got the 11-fan totals wrong ($695 "before tax" for $534; $539 for $593). One 3.8 report had every total right; the other got its "total" fields $3–14 off its own breakdowns and misread eBay's "C$57.64 total" as a pack of 13 at $4.38 a fan.
+- So 3.8 isn't faster here, and its quality edge isn't clear from one search. The extension stays on 3.5; a live search on 3.8 (MTP off) would be the next test.
+- Memory after use, 4 slots at 49k: 3.5 21.5 GB, 3.8 21.1 GB (22.1 GB with MTP). llama-server's shared (system RAM) use starts at 0.09 GB after loading and grows to about 0.75 GB during the first requests for every model and setting, the same at 65k context; writing speed is unaffected.
+
 ## Reproducing
 
 ```
